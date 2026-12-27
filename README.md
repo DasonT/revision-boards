@@ -54,7 +54,7 @@ person at the same time, use `http://boards.localhost:<port>`.
 ## Put it online
 
 The live site already has its database, and Vercel deploys whatever is pushed to `main`.
-Steps 3 and 4 are what let people sign in. To run a copy of your own, do all of it.
+To run a copy of your own, follow these steps.
 
 ### 1. Database
 
