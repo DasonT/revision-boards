@@ -13,7 +13,7 @@
   "type": "module",
   "scripts": {
     "dev": "node dev/server.js",
-    "test": "node --test dev/",
+    "test": "node --test dev/setup.test.js",
     "vendor": "esbuild dev/auth-entry.js --bundle --format=esm --minify --target=safari16 --legal-comments=inline --outfile=vendor/auth.js"
   },
   "dependencies": {
