@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-board="white">
+<head>
+<meta charset="utf-8">
+<title>Revision boards</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+</head>
+<body>
+
+<canvas id="board" role="img" aria-label="Whiteboard"></canvas>
+
+<div id="hint">
+  <h1>Start anywhere</h1>
+  <dl></dl>
+</div>
+
+<div id="ring" hidden></div>
+<svg id="loop" aria-hidden="true" hidden><path/></svg>
+<div id="frame" hidden></div>
+
+<div id="type" hidden><textarea aria-label="Text" placeholder="Type here" maxlength="5000" rows="1"></textarea><div aria-hidden="true"></div></div>
+
+<header id="rail" class="rail">
+  <div class="left">
+    <button id="leave" aria-label="My library" title="My library">
+      <svg viewBox="0 0 24 24"><path d="M4 11.3 12 4.5l8 6.8V19a1 1 0 0 1-1 1h-4.6v-5.4H9.6V20H5a1 1 0 0 1-1-1z"/></svg>
+    </button>
+    <button id="undo" aria-label="Undo" title="Undo (⌘Z)" disabled>
+      <svg viewBox="0 0 24 24"><path d="M8.5 4.5 4 9l4.5 4.5M4.5 9H14a5.5 5.5 0 0 1 0 11h-3.5"/></svg>
+    </button>
+    <button id="redo" aria-label="Redo" title="Redo (⇧⌘Z)" disabled>
+      <svg viewBox="0 0 24 24"><path d="M15.5 4.5 20 9l-4.5 4.5M19.5 9H10a5.5 5.5 0 0 0 0 11h3.5"/></svg>
+    </button>
+  </div>
+  <div id="options" role="group" aria-label="Pen options"></div>
+  <div class="right">
+    <span id="saved" role="status"></span>
+    <button id="zoom" aria-label="Zoom" title="Back to 100%">100%</button>
+    <button id="open" aria-label="Paper, board and export" title="Paper, board and export" aria-expanded="false" aria-controls="menu">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></svg>
+    </button>
+    <button id="invite" aria-expanded="false" aria-controls="sharing">Share</button>
+  </div>
+</header>
+
+<nav id="tools" aria-label="Pens"></nav>
+
+<section id="menu" class="panel" aria-label="Paper, board and export" hidden>
+  <input id="name" aria-label="Name of this board" placeholder="Name this board" maxlength="80" autocomplete="off" enterkeyhint="done">
+  <h2>Paper</h2>
+  <div class="tiles" id="papers">
+    <button data-paper="squared"><i></i>Squared</button>
+    <button data-paper="lined"><i></i>Lined</button>
+    <button data-paper="dotted"><i></i>Dotted</button>
+    <button data-paper="plain"><i></i>Plain</button>
+  </div>
+  <h2>Colour</h2>
+  <div class="tiles two" id="surfaces">
+    <button data-surface="white"><i></i>White</button>
+    <button data-surface="black"><i></i>Black</button>
+  </div>
+  <button id="finger" role="switch" aria-checked="true">
+    <span>Draw with a finger<small></small></span><i></i>
+  </button>
+  <button id="image" hidden>Export as image</button>
+  <button id="pdf" hidden>Export as PDF</button>
+  <button id="clear">Clear the board</button>
+</section>
+
+<section id="sharing" class="panel" aria-label="Share this board" hidden>
+  <h2>Share this board</h2>
+  <output id="code"></output>
+  <p id="how"></p>
+  <button id="link" class="main"></button>
+  <ul id="people"></ul>
+</section>
+
+<div id="leaf" hidden></div>
+
+<main id="home" class="busy" hidden>
+  <header class="rail"><span>Revision boards</span><button id="person" aria-label="Your account"></button></header>
+  <div class="page">
+    <div class="head">
+      <nav id="trail" aria-label="Folders above this one" hidden></nav>
+      <h1></h1>
+    </div>
+    <form id="join" novalidate>
+      <label for="enter">Join with a code</label>
+      <div>
+        <input id="enter" placeholder="6 letters" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="problem">
+        <button class="main">Ask to join</button>
+        <p id="problem" role="alert"></p>
+      </div>
+    </form>
+    <ul id="asks"></ul>
+    <div id="list">
+      <button id="new"><i class="sheet"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></i><span>New</span></button>
+    </div>
+  </div>
+</main>
+
+<main id="login" hidden>
+  <div>
+    <h1>Revision boards</h1>
+    <p id="setup" hidden>This copy isn’t connected to a database yet. README.md says how, or run <b>npm run dev</b> to try it on this computer.</p>
+    <section id="ways">
+      <button id="google" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google</button>
+      <p id="or"><span>or</span></p>
+      <form id="email" novalidate>
+        <div class="one">
+          <label for="address">Email</label>
+          <input id="address" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+          <button class="main">Email me a code</button>
+        </div>
+        <div class="two">
+          <label for="digits">Type the code we sent to <b id="sentto"></b></label>
+          <input id="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="10" enterkeyhint="go">
+          <button class="main">Sign in</button>
+          <p><button id="resend" type="button">Send another</button><button id="other" type="button">Use a different email</button></p>
+        </div>
+      </form>
+      <p id="trouble" role="alert"></p>
+    </section>
+  </div>
+</main>
+
+<div id="choices" popover></div>
+<dialog id="namer"><form method="dialog"><h2></h2><input aria-label="Name" maxlength="80" autocomplete="off" enterkeyhint="done"><footer><button type="button" class="soft" onclick="this.closest('dialog').close()">Cancel</button><button class="main" value="yes"></button></footer></form></dialog>
+<dialog id="mover"><h2></h2><div></div><footer><button type="button" class="soft" onclick="this.closest('dialog').close()">Cancel</button></footer></dialog>
+
+<button id="find" hidden>Back to my work</button>
+
+<div id="toast" role="status" hidden><span></span><button></button></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

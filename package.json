@@ -1,0 +1,18 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev/server.js",
+    "test": "node --test dev/",
+    "vendor": "esbuild dev/auth-entry.js --bundle --format=esm --minify --target=safari16 --legal-comments=inline --outfile=vendor/auth.js"
+  },
+  "dependencies": {
+    "@vercel/schedules": "0.1.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@supabase/auth-js": "^2.121.0",
+    "esbuild": "^0.25.0",
+    "ws": "^8.23.4"
+  }
+}

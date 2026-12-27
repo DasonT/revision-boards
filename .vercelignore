@@ -1,0 +1,7 @@
+.env*
+.gitignore
+cloud/
+dev/
+.claude/
+README.md
+docs/
