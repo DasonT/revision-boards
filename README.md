@@ -3,6 +3,8 @@
 Whiteboards and A4 notebooks for maths revision, kept in folders and private to you.
 Made for an iPad and pencil, and works in any modern browser.
 
+**[revision-boards.vercel.app](https://revision-boards.vercel.app)**
+
 ![The library: folders, whiteboards and a notebook](docs/library.jpg)
 
 ## What it does
@@ -50,6 +52,9 @@ person at the same time, use `http://boards.localhost:<port>`.
 `npm test` checks who may see and do what in the database.
 
 ## Put it online
+
+The live site already has its database, and Vercel deploys whatever is pushed to `main`.
+Steps 3 and 4 are what let people sign in. To run a copy of your own, do all of it.
 
 ### 1. Database
 
