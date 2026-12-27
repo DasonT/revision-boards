@@ -2,7 +2,7 @@
 // Both are meant to be seen by visitors; cloud/setup.sql decides what they allow.
 // See README.md for where to find them. `npm run dev` uses a stand-in instead.
 export const cloud = {
-  url: '', // https://<project>.supabase.co
-  key: '', // sb_publishable_...
-  signIn: ['google', 'email'], // take out whichever is not set up yet
+  url: 'https://oxdmsooingowrcoapwwu.supabase.co',
+  key: 'sb_publishable_I2D6l1gNK6QMS9BPYB9FsA_LMAJ6XIN',
+  signIn: ['google'], // add 'email' once codes can be sent; see README.md
 };

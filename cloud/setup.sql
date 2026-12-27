@@ -550,7 +550,13 @@ as $$
   );
 $$;
 
-alter table realtime.messages enable row level security;
+do $$
+begin
+  -- Supabase has this on already, and only lets its own role change it.
+  if not (select relrowsecurity from pg_class where oid = 'realtime.messages'::regclass) then
+    alter table realtime.messages enable row level security;
+  end if;
+end $$;
 drop policy if exists "board members listen" on realtime.messages;
 create policy "board members listen" on realtime.messages for select to authenticated
   using (public.board_room((select realtime.topic())));
