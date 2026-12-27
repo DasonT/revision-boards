@@ -4,7 +4,10 @@ Whiteboards and A4 notebooks for maths revision, with folders, a login, and live
 that only happens when you say yes. Made for an iPad and pencil, and works in any modern
 browser.
 
-**[Open the app](https://revision-boards.vercel.app)**
+**[Open the app](https://revision-boards.vercel.app)** · Open source, engineered with [Claude](https://claude.com/claude-code)
+
+[![Tests](https://github.com/DasonT/revision-boards/actions/workflows/test.yml/badge.svg)](https://github.com/DasonT/revision-boards/actions/workflows/test.yml)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
 ![The library: folders, whiteboards and a notebook](docs/library.jpg)
 
@@ -181,3 +184,23 @@ page then shows only the Google button.
 | `account.js`, `vendor/auth.js` | signing in (`npm run vendor` rebuilds the latter) |
 | `cloud/setup.sql` | the database, and every rule about who may do what |
 | `dev/` | the stand-in for Supabase, and the tests |
+
+## Engineered with Claude
+
+[Dason Tsoi](https://github.com/DasonT) decided what the app should do and how it should
+work. Claude, Anthropic's AI model, wrote the code, the database rules and the tests in
+[Claude Code](https://claude.com/claude-code), and tried the app out in a browser along
+the way. Commits it worked on name it as co-author.
+
+[`CLAUDE.md`](CLAUDE.md) holds the project's rules, so you can carry on the same way.
+This is a personal project, not one made or endorsed by Anthropic.
+
+## Contributing
+
+Issues and pull requests are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup,
+which needs no accounts. To report a security problem, see [`SECURITY.md`](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE). The bundled sign-in library keeps its own licences, in
+[`vendor/LICENSES.txt`](vendor/LICENSES.txt).

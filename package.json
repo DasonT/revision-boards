@@ -1,4 +1,14 @@
 {
+  "name": "revision-boards",
+  "version": "1.0.0",
+  "description": "Whiteboards and A4 notebooks for maths revision, with folders and live sharing the owner approves",
+  "license": "MIT",
+  "author": "Dason Tsoi",
+  "homepage": "https://revision-boards.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DasonT/revision-boards.git"
+  },
   "private": true,
   "type": "module",
   "scripts": {
