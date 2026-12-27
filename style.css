@@ -235,7 +235,7 @@ button {
 }
 #tools button {
   position: relative;
-  width: min(46px, 11vw);
+  width: min(46px, 9.7vw);
   height: 58px;
 }
 #tools svg {
@@ -375,6 +375,26 @@ button {
 #type textarea::placeholder {
   color: var(--quiet);
   opacity: 0.75;
+}
+/* The corner that resizes what is in the frame. */
+#frame::after,
+#type > i {
+  content: '';
+  width: 16px;
+  height: 16px;
+  margin: -8px;
+  box-sizing: border-box;
+  border: 2.5px solid var(--accent);
+  border-radius: 50%;
+  background: var(--board);
+}
+#frame::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+#board.size {
+  cursor: nwse-resize;
 }
 #type div {
   width: max-content;

@@ -66,6 +66,17 @@ export class Lasso {
     style.height = `${r[3]}px`;
   }
 
+  /** Is this point of the screen on the corner that resizes it? */
+  grips(px, py, reach) {
+    const r = this.#rect();
+    return !!r && Math.hypot(px - r[0] - r[2], py - r[1] - r[3]) < reach;
+  }
+
+  /** What the frame goes around, on the board. */
+  get around() {
+    return this.#around;
+  }
+
   /** Is this point of the screen inside it? */
   has(px, py) {
     const r = this.#rect();
@@ -75,8 +86,8 @@ export class Lasso {
   /** Its left and top edge, width and height, in px. */
   #rect() {
     if (!this.#around) return null;
-    const { x = 0, y = 0 } = this.board.held.get(ME) ?? {}, [x0, y0, x1, y1] = this.#around;
-    const [a, b] = this.board.fromBoard(x0 + x, y0 + y), [c, d] = this.board.fromBoard(x1 + x, y1 + y);
+    const { x = 0, y = 0, f = 1 } = this.board.held.get(ME) ?? {}, [x0, y0, x1, y1] = this.#around;
+    const [a, b] = this.board.fromBoard(x0 * f + x, y0 * f + y), [c, d] = this.board.fromBoard(x1 * f + x, y1 * f + y);
     const w = Math.max(LEAST, c - a + 2 * ROOM), h = Math.max(LEAST, d - b + 2 * ROOM);
     return [(a + c - w) / 2, (b + d - h) / 2, w, h];
   }

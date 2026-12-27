@@ -5,7 +5,7 @@ import { Board, ME, PAGE, PITCH, SURFACES } from './board.js';
 import { cloud } from './cloud.js';
 import { Editor } from './editor.js';
 import { browserFiles, toImage, toPdf } from './export.js';
-import { EVEN, Trace, carve, caught, makeStroke, moved, pack, touched, unpack } from './ink.js';
+import { EVEN, Trace, carve, caught, figure, makeStroke, moved, pack, scaled, touched, unpack } from './ink.js';
 import { Library, called, menu } from './library.js';
 import { Live } from './live.js';
 import { Lasso } from './select.js';
@@ -23,10 +23,14 @@ const lasso = new Lasso($('loop'), $('frame'), board);
 
 const TITLE = 'Revision boards';
 const KEY = 'revision-boards';
-const SIZES = { pen: [1.6, 2.4, 3.8], hl: [14, 22, 34], eraser: [8, 16, 30], text: [20, 26, 40] };
+// The choice is remembered by its place here, so a new size goes at the end; ORDER is how they are shown.
+const SIZES = { pen: [1.6, 2.4, 3.8, 1], hl: [14, 22, 34], eraser: [8, 16, 30], text: [20, 26, 40] };
+const ORDER = { pen: [3, 0, 1, 2] };
 const prefs = {
   tool: 0, // 0-4 is a pen, by colour; otherwise 'hl', 'text', 'eraser' or 'select'
   size: { pen: 1, hl: 1, eraser: 1, text: 1 },
+  pen: 0, // the last pen, which shapes are drawn with
+  shape: 'line', // or 'arrow', 'box', 'oval'
   hl: 0,
   ink: 0, // what colour to type in
   whole: true, // the eraser takes whole strokes
@@ -43,6 +47,7 @@ const prefs = {
 try {
   const saved = JSON.parse(localStorage.getItem(KEY));
   Object.assign(prefs, saved, { size: { ...prefs.size, ...saved.size } });
+  if (typeof prefs.tool === 'number') prefs.pen = prefs.tool;
 } catch {}
 const remember = () => {
   try {
@@ -51,6 +56,7 @@ const remember = () => {
 };
 
 const kind = () => (typeof prefs.tool === 'number' ? 'pen' : prefs.tool);
+const sort = () => (kind() === 'shape' ? 'pen' : kind()); // shapes share the widths of the pens
 const handles = () => kind() === 'text' || kind() === 'select'; // these pick things up
 const fingerDraws = () => prefs.finger ?? !prefs.pencil;
 
@@ -115,7 +121,7 @@ const on = {
     if (so) ghosts.set(id, setTimeout(() => on.writing(id, null), 8000));
     refreshHint();
   },
-  moving(who, ids, x, y) {
+  moving(who, ids, x, y, f) {
     const strokes = ids.map((id) => board.byId.get(id)).filter(Boolean), now = performance.now();
     if (ids.length && !strokes.length) return; // we have yet to hear of these
     clearTimeout(movers.get(who)?.timer);
@@ -130,8 +136,8 @@ const on = {
     }
     unselect(ids);
     if (strokes.length !== held?.length || strokes.some((s, i) => s !== held[i])) board.hold(who, strokes);
-    board.carry(who, x, y, Math.min(600, Math.max(50, at ? now - at : 80)));
-    movers.set(who, { at: now, timer: setTimeout(() => on.moving(who, [], 0, 0), 8000) });
+    board.carry(who, x, y, f, Math.min(600, Math.max(50, at ? now - at : 80)));
+    movers.set(who, { at: now, timer: setTimeout(() => on.moving(who, [], 0, 0, 1), 8000) });
   },
 };
 
@@ -199,7 +205,7 @@ function retype(from, to) {
 
 /* ---------- drawing and rubbing out ---------- */
 
-let stroke = null; // { id, pointer, finger, trace, ahead, t }
+let stroke = null; // { id, pointer, finger, trace, ahead, t }, or { from, to, even } instead of a trace for a shape
 let rub = null; // { pointer, finger, at, add, del, seen, next, untold, told, t }
 
 function begin(e, erase) {
@@ -212,16 +218,17 @@ function begin(e, erase) {
     return;
   }
   const hl = kind() === 'hl';
-  const trace = new Trace();
-  const s = (stroke = { ...base, id: newId(), trace, ahead: [] });
-  sample(e);
+  const shape = kind() === 'shape', at = board.within(board.toBoard(e.clientX, e.clientY));
+  const trace = shape ? null : new Trace();
+  const s = (stroke = { ...base, id: newId(), trace, ahead: [], from: at, to: at });
+  if (trace) sample(e);
   board.live = {
     kind: hl ? 'hl' : 'ball',
-    color: hl ? prefs.hl : prefs.tool,
-    w: SIZES[kind()][prefs.size[kind()]],
+    color: hl ? prefs.hl : shape ? prefs.pen : prefs.tool,
+    w: SIZES[sort()][prefs.size[sort()]],
     q: Math.max(4, Math.round(16 * board.zoom)),
     baked: 0,
-    points: () => ({ P: onBoard(trace.soFar(s.ahead)), sure: trace.kept.length }),
+    points: () => shape ? { P: outlined(), sure: 0 } : ({ P: onBoard(trace.soFar(s.ahead)), sure: trace.kept.length }),
   };
   board.draw(true);
   refreshHint();
@@ -233,10 +240,13 @@ const onBoard = (pts) => {
   return P;
 };
 
+/** The shape being drawn. */
+const outlined = () => figure(prefs.shape, stroke.from, stroke.to, board.live.w, board.zoom, stroke.even);
+
 /** The stroke being written, made from these points. */
-const made = (pts) => {
+const made = (P) => {
   const { kind, color, w, q } = board.live;
-  return makeStroke({ id: stroke.id, kind, color, w, z: board.top + 1, q, P: onBoard(pts) });
+  return makeStroke({ id: stroke.id, kind, color, w, z: board.top + 1, q, P });
 };
 
 const sample = (e, type = e.pointerType) =>
@@ -249,7 +259,12 @@ const readings = (e) => {
 };
 
 function follow(e) {
-  if (stroke) {
+  if (stroke && !stroke.trace) {
+    stroke.to = board.within(board.toBoard(e.clientX, e.clientY));
+    stroke.even = e.shiftKey;
+    board.draw(true);
+    if (!stroke.finger || performance.now() - stroke.t > 300) store.writing?.(stroke.id, () => pack(made(outlined())));
+  } else if (stroke) {
     for (const q of readings(e)) sample(q, e.pointerType);
     // Where the pen should be by the time this is on screen. Only one frame
     // ahead: a longer guess shows as a flicker on sharp corners.
@@ -264,7 +279,7 @@ function follow(e) {
     }
     board.draw(true);
     // A finger may yet turn out to be the first of two.
-    if (!stroke.finger || performance.now() - stroke.t > 300) store.writing?.(stroke.id, () => pack(made(stroke.trace.soFar())));
+    if (!stroke.finger || performance.now() - stroke.t > 300) store.writing?.(stroke.id, () => pack(made(onBoard(stroke.trace.soFar()))));
   } else {
     for (const q of readings(e)) rubTo(board.toBoard(q.clientX, q.clientY));
     moveRing(e);
@@ -272,8 +287,10 @@ function follow(e) {
 }
 
 function finish() {
+  // A tap with a shape is no shape.
+  if (stroke && !stroke.trace && Math.hypot(stroke.to[0] - stroke.from[0], stroke.to[1] - stroke.from[1]) * board.zoom < 5) return abandon();
   if (stroke) {
-    const s = made(stroke.trace.finish());
+    const s = made(stroke.trace ? onBoard(stroke.trace.finish()) : outlined());
     stroke = null;
     board.settleLive(s);
     log([s], []);
@@ -455,7 +472,7 @@ canvas.addEventListener('touchend', () => editor.at && editor.area.focus({ preve
 // in the frame. Words can be dragged right away, and with the Text tool as well.
 const THEIRS = 'Someone else is changing that.';
 let loop = null; // the one being drawn: { pointer, finger, at, t }
-let hold = null; // a press on something, or that may be about the board: { pointer, finger, at, load, typing, x, y, nx, ny, t, going, told }
+let hold = null; // a press on something, or that may be about the board: { pointer, finger, at, load, typing, sizing, x, y, nx, ny, t, going, told }
 const lifted = { type: 'pointerup' }; // as if the pencil or finger had been lifted
 
 /** The ids of all that someone else is changing or moving. */
@@ -487,6 +504,14 @@ board.onmark = () => {
 function press(e) {
   const { clientX: x, clientY: y } = e, at = board.toBoard(x, y), finger = e.pointerType === 'touch';
   const base = { pointer: e.pointerId, finger, at, t: performance.now() };
+  const reach = finger ? 26 : e.pointerType === 'pen' ? 18 : 12, begun = { x, y, nx: x, ny: y, going: false, told: 0 };
+  if (editor.grips(x, y, reach)) {
+    const { x: left, y: top, w, wide } = editor.at;
+    return void (hold = { ...base, ...begun, typing: { x: left, y: top, w, wide }, sizing: { from: [left, top] } });
+  }
+  if (kind() === 'select' && lasso.grips(x, y, reach)) {
+    return void (hold = { ...base, ...begun, load: board.selection, sizing: { from: lasso.around, ...limits(board.selection, lasso.around) } });
+  }
   const words = board.strokes.findLast(({ kind, id, box }) =>
     kind === 'text' && id !== board.hidden && at[0] > box[0] && at[0] < box[2] && at[1] > box[1] && at[1] < box[3]);
   const load = lasso.has(x, y) ? board.selection : words ? [words] : null;
@@ -496,7 +521,28 @@ function press(e) {
   }
   // The frame around words you are typing moves them too.
   const typing = !words && editor.near(x, y) && { x: editor.at.x, y: editor.at.y };
-  hold = { ...base, load, typing, x, y, nx: x, ny: y, going: false, told: 0 };
+  hold = { ...base, ...begun, load, typing };
+}
+
+/** How much smaller or larger these can be made: still legible, and still on the page. */
+function limits(strokes, [x0, y0, x1, y1]) {
+  let least = 0, most = Infinity;
+  for (const { kind, w } of strokes) {
+    least = Math.max(least, (kind === 'text' ? 6 : 0.3) / w);
+    most = Math.min(most, 190 / w);
+  }
+  if (board.kind === 'notebook') {
+    const foot = Math.floor(y0 / PAGE.step) * PAGE.step + PAGE.h;
+    if (x1 <= PAGE.w) most = Math.min(most, (PAGE.w - x0) / (x1 - x0));
+    if (y1 <= foot) most = Math.min(most, (foot - y0) / (y1 - y0));
+  }
+  return { least: Math.min(1, least), most: Math.max(1, most) };
+}
+
+/** How many times its size it should be, for its corner to be under the finger. */
+function growth() {
+  const [x, y] = board.toBoard(hold.nx, hold.ny), [ax, ay] = hold.sizing.from, [cx, cy] = [hold.at[0] - ax, hold.at[1] - ay];
+  return Math.max(0.01, ((x - ax) * cx + (y - ay) * cy) / (cx * cx + cy * cy));
 }
 
 /** Returns false if this turns out to be about moving the board. */
@@ -520,7 +566,7 @@ function drag(e) {
       board.hold(ME, load);
     }
     hold.going = true;
-    canvas.classList.add('move');
+    canvas.classList.add(hold.sizing ? 'size' : 'move');
   }
   carry();
   if (!creeping) creep();
@@ -546,27 +592,36 @@ function creep(now) {
 function carry(last) {
   const [x, y] = board.toBoard(hold.nx, hold.ny), dx = x - hold.at[0], dy = y - hold.at[1];
   if (hold.typing) {
-    editor.move(hold.typing.x + dx, hold.typing.y + dy);
+    if (hold.sizing) {
+      const was = hold.typing, w = Math.round(Math.min(190, Math.max(8, was.w * growth())) * 10) / 10;
+      const room = board.kind === 'notebook' ? Math.max(was.wide, PAGE.w - 24 - was.x) : Infinity;
+      Object.assign(editor.at, { w, wide: Math.round(Math.min(room, (was.wide * w) / was.w)) });
+      editor.fit();
+    } else editor.move(hold.typing.x + dx, hold.typing.y + dy);
     untold = true;
     return tell();
   }
   const g = board.held.get(ME);
   if (!g) return; // someone rubbed it all out
   const whole = (v) => Math.round(v * board.k) / board.k; // pixels, so it stays as sharp as it was
-  board.carry(ME, whole(dx), whole(dy));
+  if (hold.sizing) {
+    const { from: [ax, ay], least, most } = hold.sizing, f = Math.min(most, Math.max(least, growth()));
+    board.carry(ME, ax * (1 - f), ay * (1 - f), f);
+  } else board.carry(ME, whole(dx), whole(dy));
   lasso.place();
-  if (store.moving?.(g.strokes.map((s) => s.id), g.x, g.y, last)) hold.told = performance.now();
+  if (store.moving?.(g.strokes.map((s) => s.id), g.x, g.y, g.f, last)) hold.told = performance.now();
 }
 
 /** The press is over. Without an event, it was something else after all. */
 function letGo(e) {
-  const { load, at, finger, t, going, typing } = hold, done = e?.type === 'pointerup', g = board.held.get(ME);
+  const { load, at, finger, t, going, typing, sizing } = hold, done = e?.type === 'pointerup', g = board.held.get(ME);
   gesture = null;
   if (going && !typing) {
-    if (done && g && (g.x || g.y)) {
+    if (done && g && (g.x || g.y || g.f !== 1)) {
       carry(true);
       hold = null;
-      const { strokes } = g, [x, y] = board.land(strokes, g.x, g.y), there = strokes.map((s) => moved(s, x, y, newId()));
+      const { strokes, f } = g, resized = f === 1 ? strokes : strokes.map((s) => scaled(s, f, ...sizing.from.slice(0, 2), s.id));
+      const [x, y] = board.land(resized, ...(f === 1 ? [g.x, g.y] : [0, 0])), there = resized.map((s) => moved(s, x, y, newId()));
       board.change(there, strokes);
       if (kind() === 'select') select(there);
       log(there, strokes, true);
@@ -576,15 +631,19 @@ function letGo(e) {
       hold = null;
       board.release(ME);
       lasso.place();
-      if (g) store.moving?.([], 0, 0, true);
+      if (g) store.moving?.([], 0, 0, 1, true);
     }
     return;
   }
   hold = null;
   if (going) {
-    if (!done) editor.move(typing.x, typing.y);
+    if (!done) {
+      Object.assign(editor.at, typing);
+      editor.fit();
+    }
     return editor.reveal();
   }
+  if (sizing) return;
   // A hand that comes to rest on the glass is not a tap.
   if (!done || (finger && performance.now() - t > 500)) return;
   if (kind() === 'select') return select(load ?? nearest(at, e.pointerType));
@@ -792,7 +851,11 @@ canvas.addEventListener('pointermove', (e) => {
   else if ((stroke ?? rub)?.pointer === e.pointerId) follow(e);
   // Hovering.
   else if (kind() === 'eraser') moveRing(e);
-  else canvas.classList.toggle('move', lasso.has(e.clientX, e.clientY) || editor.near(e.clientX, e.clientY));
+  else {
+    const { clientX: x, clientY: y } = e, size = editor.grips(x, y, 12) || lasso.grips(x, y, 12);
+    canvas.classList.toggle('size', size);
+    canvas.classList.toggle('move', !size && (lasso.has(x, y) || editor.near(x, y)));
+  }
 });
 
 for (const type of ['pointerup', 'pointercancel']) {
@@ -803,7 +866,7 @@ for (const type of ['pointerup', 'pointercancel']) {
     else if (hold?.pointer === e.pointerId) letGo(e);
     else if (loop?.pointer === e.pointerId) endLoop(e);
     else if ((stroke ?? rub)?.pointer === e.pointerId) {
-      if (stroke && type === 'pointerup') sample(e);
+      if (stroke?.trace && type === 'pointerup') sample(e);
       finish(); // even if cancelled: never throw away something written
     }
     if (e.pointerType === 'pen') $('ring').hidden = true;
@@ -882,7 +945,11 @@ addEventListener('keydown', (e) => {
     space = true;
     canvas.classList.add('grab');
   } else if (key >= '1' && key <= '5') pick(+key - 1);
-  else if (key === 'p') pick(typeof prefs.tool === 'number' ? prefs.tool : 0);
+  else if (key === 'p') pick(prefs.pen);
+  else if (SHAPES[key]) {
+    prefs.shape = SHAPES[key][0];
+    pick('shape');
+  }
   else if (key === 'h') pick('hl');
   else if (key === 't') pick('text');
   else if (key === 'e') pick('eraser');
@@ -950,6 +1017,23 @@ const TEXT = `
   <circle cx="23" cy="36" r="2.4" fill="#8a7a5c"/>
   <path d="M15.5 60V56.5H30.5V60M23 56.5V75M19.5 75H26.5" fill="none" stroke="var(--c)" stroke-width="3" stroke-linejoin="round"/>`;
 
+// A drawing template, with shapes cut out of it.
+const STENCIL = `
+  <path d="M6 0H40V80Q40 84 36 84H10Q6 84 6 80Z" transform="translate(3 4)" opacity=".15"/>
+  <g class="on-white"><path d="M6 0H40V80Q40 84 36 84H10Q6 84 6 80Z" fill="#cfe3e6" stroke="#7fa0a5" stroke-width=".9"/></g>
+  <g class="on-black"><path d="M6 0H40V80Q40 84 36 84H10Q6 84 6 80Z" fill="#3b5357" stroke="#7fa0a5" stroke-width=".9"/></g>
+  <g fill="none" stroke="var(--c)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="16" cy="64" r="5"/><path d="M25.5 59H35.5V69H25.5ZM12 77.5H34"/>
+  </g>`;
+
+// key: [name, what it is called, icon]
+const SHAPES = {
+  l: ['line', 'Line', 'M5 19 19 5'],
+  a: ['arrow', 'Arrow', 'M5 19 19 5M10 5h9v9'],
+  r: ['box', 'Rectangle', 'M4 6h16v12H4z'],
+  o: ['oval', 'Ellipse', 'M3 12a9 6.5 0 1 0 18 0a9 6.5 0 1 0-18 0'],
+};
+
 const PENS = { white: ['Black', 'Blue', 'Red', 'Green', 'Purple'], black: ['White', 'Blue', 'Red', 'Green', 'Purple'] };
 const HUES = ['Yellow', 'Green', 'Pink', 'Blue'];
 
@@ -960,7 +1044,7 @@ const LASSO = `
   <path d="M23 0V56M23 56C8 56 6 84 23 84S38 56 23 56" fill="none" stroke="#fff" stroke-width="1.6" stroke-dasharray="2.4 3.2" opacity=".5"/>
   <circle cx="23" cy="56" r="4" fill="var(--c)"/>`;
 
-const OTHERS = { hl: ['Highlighter', HIGHLIGHTER], text: ['Text', TEXT], eraser: ['Eraser', ERASER], select: ['Select', LASSO] };
+const OTHERS = { hl: ['Highlighter', HIGHLIGHTER], shape: ['Shapes', STENCIL], text: ['Text', TEXT], eraser: ['Eraser', ERASER], select: ['Select', LASSO] };
 
 $('tools').innerHTML = [0, 1, 2, 3, 4, ...Object.keys(OTHERS)]
   .map((t) => `<button data-tool="${t}"><svg viewBox="0 0 46 92" aria-hidden="true">${OTHERS[t]?.[1] ?? BALLPOINT}</svg></button>`)
@@ -977,14 +1061,16 @@ function pick(tool) {
   stopTyping();
   select([]);
   prefs.tool = tool;
+  if (typeof tool === 'number') prefs.pen = tool;
   remember();
   refreshTools();
   refreshHint();
 }
 
 $('options').addEventListener('click', (e) => {
-  const { size, hue, ink, whole } = e.target.closest('button')?.dataset ?? {};
-  if (size) prefs.size[kind()] = +size;
+  const { size, hue, ink, whole, shape } = e.target.closest('button')?.dataset ?? {};
+  if (size) prefs.size[sort()] = +size;
+  if (shape) prefs.shape = shape;
   if (hue) prefs.hl = +hue;
   if (ink) prefs.ink = +ink;
   if (whole) prefs.whole = whole === 'yes';
@@ -999,20 +1085,20 @@ $('options').addEventListener('click', (e) => {
 
 function refreshTools() {
   const look = SURFACES[board.surface];
-  const k = kind();
+  const k = sort();
   const press = (on) => `aria-pressed="${on}"`;
   for (const b of $('tools').children) {
     const t = b.dataset.tool;
     const name = OTHERS[t]?.[0] ?? `${PENS[board.surface][t]} ballpoint`;
-    b.style.setProperty('--c', t === 'hl' ? look.hl[prefs.hl] : t === 'select' ? '#a9834f' : look.ink[t === 'text' ? prefs.ink : t] ?? '');
+    b.style.setProperty('--c', t === 'hl' ? look.hl[prefs.hl] : t === 'select' ? '#a9834f' : look.ink[t === 'text' ? prefs.ink : t === 'shape' ? prefs.pen : t] ?? '');
     b.setAttribute('aria-pressed', String(prefs.tool) === t);
     b.setAttribute('aria-label', name);
     b.title = name;
   }
-  const marks = { pen: [5, 9, 14], hl: [9, 14, 20], eraser: [9, 14, 20], text: [15, 20, 27] }[k] ?? [];
+  const marks = { pen: [5, 9, 14, 3], hl: [9, 14, 20], eraser: [9, 14, 20], text: [15, 20, 27] }[k] ?? [];
   const mark = (d) => (k === 'text' ? `<b style="font-size:${d}px">A</b>` : `<i style="width:${d}px;height:${d}px"></i>`);
-  const names = k === 'text' ? ['Small', 'Medium', 'Large'] : ['Thin', 'Medium', 'Thick'];
-  let html = marks.map((d, i) => `<button data-size="${i}" ${press(prefs.size[k] === i)} aria-label="${names[i]}">${mark(d)}</button>`).join('');
+  const names = k === 'text' ? ['Small', 'Medium', 'Large'] : ['Thin', 'Medium', 'Thick', 'Extra thin'];
+  let html = (ORDER[k] ?? marks.map((_, i) => i)).map((i) => `<button data-size="${i}" ${press(prefs.size[k] === i)} aria-label="${names[i]}">${mark(marks[i])}</button>`).join('');
   const colours = { hl: ['hue', prefs.hl, look.hl, HUES], text: ['ink', prefs.ink, look.ink, PENS[board.surface]] }[k];
   if (colours) {
     const [what, chosen, all, called] = colours;
@@ -1020,16 +1106,21 @@ function refreshTools() {
       .map((c, i) => `<button class="hue" data-${what}="${i}" ${press(chosen === i)} aria-label="${called[i]}"><i style="background:${c}"></i></button>`)
       .join('');
   }
+  if (kind() === 'shape') {
+    html = Object.values(SHAPES)
+      .map(([name, called, d]) => `<button data-shape="${name}" ${press(prefs.shape === name)} aria-label="${called}" title="${called}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg></button>`)
+      .join('') + '<span class="gap"></span>' + html;
+  }
   if (k === 'eraser') {
     html += `<span class="gap"></span>
       <button class="word" data-whole="yes" ${press(prefs.whole)}>Whole stroke</button>
       <button class="word" data-whole="no" ${press(!prefs.whole)}>Precise</button>`;
   }
-  if (k === 'select') html = `<span>${board.marked.size ? 'Drag to move' : `Circle or ${navigator.maxTouchPoints > 1 ? 'tap' : 'click'} something to move it`}</span>`;
+  if (k === 'select') html = `<span>${board.marked.size ? 'Drag to move, or the corner to resize' : `Circle or ${navigator.maxTouchPoints > 1 ? 'tap' : 'click'} something to move it`}</span>`;
   $('options').innerHTML = html;
   canvas.classList.toggle('rub', k === 'eraser');
   canvas.classList.toggle('type', k === 'text');
-  canvas.classList.remove('move');
+  canvas.classList.remove('move', 'size');
   if (k !== 'eraser') $('ring').hidden = true;
 }
 
@@ -1668,7 +1759,9 @@ function refreshHint() {
   const tips = kind() === 'text'
     ? [[touch ? 'Tap' : 'Click', 'to type'], ['Drag', 'to move words'], touch ? ['Two-finger tap', 'undoes'] : ['Scroll', 'to move']]
     : kind() === 'select'
-    ? [[touch ? 'Circle or tap' : 'Circle or click', 'to select'], ['Drag', 'to move it']]
+    ? [[touch ? 'Circle or tap' : 'Circle or click', 'to select'], ['Drag', 'to move it'], ['Drag the corner', 'to resize it']]
+    : kind() === 'shape'
+    ? [['Drag', 'to draw a shape'], touch ? ['Two-finger tap', 'undoes'] : ['Shift', 'for squares and circles']]
     : !touch
     ? [['Drag', 'to write'], ['Scroll', 'to move'], ['Pinch', 'to zoom']]
     : fingerDraws()

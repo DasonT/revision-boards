@@ -20,7 +20,7 @@ export class Editor {
   constructor(box, board) {
     this.box = box;
     this.board = board;
-    [this.area, this.copy] = box.children;
+    [this.area, this.copy, this.grip] = box.children;
     this.copy.append(this.#letters);
   }
 
@@ -31,7 +31,6 @@ export class Editor {
     this.#step = 0;
     this.box.hidden = false;
     this.fit();
-    this.place();
     this.area.focus({ preventScroll: true });
     this.area.setSelectionRange(cursor, cursor);
     this.reveal();
@@ -81,6 +80,7 @@ export class Editor {
     area.style.width = `${Math.min(at.wide, copy.offsetWidth + at.w)}px`;
     area.style.height = `${copy.offsetHeight}px`;
     area.scrollTop = 0;
+    this.place();
   }
 
   /** After the board moved. */
@@ -89,6 +89,22 @@ export class Editor {
     const { zoom } = this.board, [x, y] = this.board.fromBoard(this.at.x, this.at.y);
     this.area.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
     this.box.style.setProperty('--px', `${1 / zoom}px`);
+    const [gx, gy] = this.#corner();
+    this.grip.style.transform = `translate(${gx}px, ${gy}px)`;
+  }
+
+  /** Where the handle that resizes the words is: just off them, as a touch on the
+   *  words themselves is about the cursor. */
+  #corner() {
+    const { zoom } = this.board, [x, y] = this.board.fromBoard(this.at.x, this.at.y);
+    return [x + parseFloat(this.area.style.width) * zoom + 12, y + parseFloat(this.area.style.height) * zoom + 12];
+  }
+
+  /** Is this point of the screen on it? */
+  grips(px, py, reach) {
+    if (!this.at) return false;
+    const [x, y] = this.#corner();
+    return Math.hypot(px - x, py - y) < reach;
   }
 
   /** Is this point of the screen on the frame around the words, or close to it? */

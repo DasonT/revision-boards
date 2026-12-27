@@ -543,6 +543,57 @@ export function moved(s, dx, dy, id) {
   return { ...s, id, P, box: [x0 + dx, y0 + dy, x1 + dx, y1 + dy], path: null };
 }
 
+/** The same stroke or words, f times the size, with the point (ax, ay) staying put. */
+export function scaled(s, f, ax, ay, id) {
+  const w = Math.round(s.w * f * 100) / 100, q = Math.max(4, Math.round(s.q / f)); // no finer than it was, or it takes more room
+  const x = (v) => ax + (v - ax) * f, y = (v) => ay + (v - ay) * f;
+  if (s.kind === 'text') return makeText({ ...s, id, w, q, x: x(s.x), y: y(s.y), wide: Math.round(s.wide * f) });
+  return makeStroke({ ...s, id, w, q, P: s.P.map((v, i) => (i % 3 === 2 ? v : i % 3 ? y(v) : x(v))) });
+}
+
+/** The points of a line, arrow, rectangle or ellipse drawn from one corner to the
+ *  other. It is a stroke like any other. A point that is there twice makes a sharp
+ *  corner. `even` is for squares, circles and slanted lines at 45 degrees; without it
+ *  that still happens if it is nearly so. */
+export function figure(name, [x0, y0], [x1, y1], w, zoom, even) {
+  let dx = x1 - x0, dy = y1 - y0;
+  const P = [], put = (x, y) => P.push(x, y, EVEN), step = 40 / zoom;
+  // Not one long piece: how far a stroke may reach is worked out from its longest.
+  const to = (ax, ay, bx, by) => {
+    const n = Math.min(60, Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step)));
+    for (let i = 0; i <= n; i++) put(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n);
+  };
+  if (name === 'line' || name === 'arrow') {
+    const long = Math.hypot(dx, dy), angle = Math.atan2(dy, dx), part = even ? TAU / 8 : TAU / 4;
+    const near = Math.round(angle / part) * part;
+    if (even || Math.abs(angle - near) < 0.045) [dx, dy] = [Math.cos(near) * long, Math.sin(near) * long];
+    const bx = x0 + dx, by = y0 + dy, a = Math.atan2(dy, dx);
+    to(x0, y0, bx, by);
+    if (name === 'arrow' && long) {
+      const l = Math.min(long / 2, 10 / zoom + 3.5 * w);
+      const barb = (turn) => [bx - Math.cos(a + turn) * l, by - Math.sin(a + turn) * l];
+      to(bx, by, ...barb(0.5));
+      to(...barb(0.5), bx, by);
+      to(bx, by, ...barb(-0.5));
+    }
+    return P;
+  }
+  const a = Math.abs(dx), b = Math.abs(dy), side = Math.max(a, b);
+  if (even || Math.abs(a - b) < side * 0.05) [dx, dy] = [(Math.sign(dx) || 1) * side, (Math.sign(dy) || 1) * side];
+  if (name === 'box') {
+    const bx = x0 + dx, by = y0 + dy;
+    to(x0, y0, bx, y0);
+    to(bx, y0, bx, by);
+    to(bx, by, x0, by);
+    to(x0, by, x0, y0);
+    return P;
+  }
+  const rx = dx / 2, ry = dy / 2, n = Math.min(96, Math.max(24, Math.ceil(((a + b) * zoom) / 14)));
+  // One step past a full turn, so the ends cannot be seen.
+  for (let i = 0; i <= n + 1; i++) put(x0 + rx - rx * Math.cos((i * TAU) / n), y0 + ry - ry * Math.sin((i * TAU) / n));
+  return P;
+}
+
 /* ---------- 8. Compact form for saving ---------- */
 
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';

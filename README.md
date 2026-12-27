@@ -35,10 +35,13 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
 ## Everything it does
 
 **Writing**
-- Five ballpoints and a highlighter, three sizes each, with strokes steadied as you write
+- Five ballpoints in four widths, down to extra thin, and a highlighter. Strokes are
+  steadied as you write
+- Lines, arrows, rectangles and ellipses. Nearly level lines go level, and nearly round
+  ellipses become circles
 - Typed text that sits on the ruled lines
 - An eraser that takes whole strokes, or just the part it touches
-- Select by circling things, then drag them somewhere else
+- Select by circling things, then drag them somewhere else, or drag the corner to resize
 - Squared, lined, dotted or plain paper. White or black is each person's own choice
 - Once a pencil is used, fingers move the page instead of drawing
 
@@ -67,6 +70,8 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
 |---|---|
 | `1` to `5` | Pens |
 | `H` `T` `E` `S` | Highlighter, text, eraser, select |
+| `L` `A` `R` `O` | Line, arrow, rectangle, ellipse |
+| `Shift` while drawing a shape | Squares, circles, and lines at 45° |
 | `⌘Z` `⇧⌘Z` | Undo, redo |
 | `⌘0` | Back to 100%, or the width of the page |
 | `Space` and drag | Move the board |

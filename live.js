@@ -65,7 +65,7 @@ export class Live {
   #me = newId();
   #end = new AbortController();
 
-  /** on = { strokes(added, removedIds), settings(value), status(text, detail, opening), writing(id, stroke, insteadOf), moving(who, ids, x, y), lost() }
+  /** on = { strokes(added, removedIds), settings(value), status(text, detail, opening), writing(id, stroke, insteadOf), moving(who, ids, x, y, f), lost() }
    *  `settings` starts a new board. */
   constructor(id, shelf, on, settings) {
     this.id = id;
@@ -191,11 +191,11 @@ export class Live {
   /** Strokes on the move, for the others to watch: how far they are from their place.
    *  With `last` they should not miss it. With no ids, they were let go of again. Was
    *  it sent? */
-  moving(ids, x, y, last) {
+  moving(ids, x, y, f, last) {
     const now = performance.now(), cost = this.#cost();
     if (this.#here < 2 || !this.#line?.ready || (!last && (cost > 30 || now < this.#shown.next))) return false;
     if (ids.length > 5000) return false; // too long a message; they will see where it ends up
-    this.#line.send('move', { ids, x, y, by: this.#me });
+    this.#line.send('move', { ids, x, y, f, by: this.#me });
     this.#shown.next = now + Math.max(GLIMPSE, 17 * cost, ids.length / 2);
     return true;
   }
@@ -597,11 +597,11 @@ export class Live {
     if (!this.#ink.has(m.id)) this.on.writing(m.id, m.d ?? null, was);
   }
 
-  /** Someone is moving strokes. */
-  #follow({ by, ids, x, y } = {}) {
-    if (typeof by !== 'string' || !Array.isArray(ids) || ![x, y].every((v) => typeof v === 'number' && Math.abs(v) < 1e7)) return;
+  /** Someone is moving or resizing strokes. */
+  #follow({ by, ids, x, y, f = 1 } = {}) {
+    if (typeof by !== 'string' || !Array.isArray(ids) || ![x, y, f].every((v) => typeof v === 'number' && Math.abs(v) < 1e7) || f <= 0) return;
     this.#writers.set(by, performance.now());
-    this.on.moving(by, ids, x, y);
+    this.on.moving(by, ids, x, y, f);
   }
 
   /* ----- telling the person ----- */

@@ -399,20 +399,21 @@ export class Board {
     return this.marked.size ? this.strokes.filter((s) => this.marked.has(s.id)) : [];
   }
 
-  /** Someone takes hold of these strokes, to move them. */
+  /** Someone takes hold of these strokes, to move or resize them. */
   hold(who, strokes) {
     this.release(who);
-    this.held.set(who, { strokes, x: 0, y: 0, to: [0, 0], last: 0, until: 0, picture: null, spot: null, box: null });
+    this.held.set(who, { strokes, x: 0, y: 0, f: 1, to: [0, 0, 1], last: 0, until: 0, picture: null, spot: null, box: null });
     this.#dirty.push(this.#room(strokes));
     this.draw();
   }
 
-  /** They are now this far from their place. Someone else's moves come a few times a
+  /** They are now this far from their place, after being made f times the size around
+   *  the corner of the board. Someone else's moves come a few times a
    *  second, so each is spread over the time the next will take to arrive. */
-  carry(who, x, y, took = 0) {
+  carry(who, x, y, f = 1, took = 0) {
     const g = this.held.get(who), now = performance.now();
-    if (took && !calm.matches) Object.assign(g, { to: [x, y], last: now, until: now + took });
-    else Object.assign(g, { x, y, to: [x, y], until: 0 });
+    if (took && !calm.matches) Object.assign(g, { to: [x, y, f], last: now, until: now + took });
+    else Object.assign(g, { x, y, f, to: [x, y, f], until: 0 });
     this.draw(!took);
   }
 
@@ -436,6 +437,7 @@ export class Board {
       const part = now >= g.until ? 1 : (now - g.last) / (g.until - g.last);
       g.x += (g.to[0] - g.x) * part;
       g.y += (g.to[1] - g.y) * part;
+      g.f += (g.to[2] - g.f) * part;
       g.last = now;
       if (part === 1) g.until = 0;
       else more = true;
@@ -840,15 +842,19 @@ export class Board {
 
   /** Where strokes on the move are on the screen by now, or null if they are out of
    *  sight. Makes a picture of them if there is none that will do: it has all that can
-   *  be seen of them, and some way around. A `rough` one may be of another size. */
+   *  be seen of them, and some way around. A `rough` one may be of another size, and
+   *  so may that of strokes being resized, for a while. */
   #place(g, rough) {
-    const { k, w, h } = this, x = Math.round(this.x), y = Math.round(this.y);
-    const dx = Math.round(g.x * k), dy = Math.round(g.y * k), b = this.#room(g.strokes);
+    const { w, h } = this, k = this.k * g.f, x = Math.round(this.x), y = Math.round(this.y);
+    const dx = Math.round(g.x * this.k), dy = Math.round(g.y * this.k), b = this.#room(g.strokes);
     const whole = [Math.floor(b[0] * k), Math.floor(b[1] * k), Math.ceil(b[2] * k), Math.ceil(b[3] * k)];
     const sight = [x - dx, y - dy, x - dx + w, y - dy + h], need = overlap(whole, sight);
     if (need[2] <= need[0] || need[3] <= need[1]) return null;
     let p = g.picture;
-    if (!p || (!rough && !(p.k === k && p.surface === this.surface && covers(p.part, need)))) {
+    const near = p && g.f !== 1 && k < p.k * 1.3 && k > p.k * 0.6;
+    const will = p && p.surface === this.surface && (p.k === k ? covers(p.part, need)
+      : near && covers(p.part.map((v, i) => (v * k) / p.k + (i < 2 ? -3 : 3)), need));
+    if (!p || (!rough && !will)) {
       const [m, n] = [w >> 2, h >> 2];
       const part = overlap(whole, [sight[0] - m, sight[1] - n, sight[2] + m, sight[3] + n]);
       const canvas = p?.canvas ?? document.createElement('canvas'), ctx = canvas.getContext('2d');
@@ -856,7 +862,7 @@ export class Board {
       canvas.height = part[3] - part[1];
       this.#aim(ctx, { k, x: part[0], y: part[1] });
       const there = part.map((v) => v / k), seen = g.strokes.filter((s) => meet(this.#room([s]), there));
-      for (const s of seen) if (this.marked.has(s.id)) this.#glow(ctx, s, (GLOW * this.dpr) / k);
+      for (const s of seen) if (this.marked.has(s.id)) this.#glow(ctx, s, (GLOW * this.dpr) / this.k);
       ctx.globalCompositeOperation = 'destination-out';
       for (const s of seen) if (s.kind === 'hl') ctx.fill((s.path ||= shape(s)));
       ctx.globalCompositeOperation = 'source-over';
