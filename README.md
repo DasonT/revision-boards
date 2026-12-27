@@ -1,39 +1,98 @@
 # Revision boards
 
-Whiteboards and A4 notebooks for maths revision, kept in folders and private to you.
-Made for an iPad and pencil, and works in any modern browser.
+Whiteboards and A4 notebooks for maths revision, with folders, a login, and live sharing
+that only happens when you say yes. Made for an iPad and pencil, and works in any modern
+browser.
 
-**[revision-boards.vercel.app](https://revision-boards.vercel.app)**
+**[Open the app](https://revision-boards.vercel.app)**
 
 ![The library: folders, whiteboards and a notebook](docs/library.jpg)
 
-## What it does
+## Write together
 
-- **Notebook or whiteboard.** A notebook is A4 pages that scroll down, with a fresh page
-  always waiting at the end. A whiteboard goes on in every direction.
-- **Folders.** Drag things in, or use the **⋯** menu. Folders can go inside folders.
-- **Private by default.** You sign in, and see only your own boards.
-- **Sharing with a yes.** Every board has a six-letter code. Typing it asks the owner, who
-  lets you in or declines. Once in, you co-own the board and see each other write live.
-- **Tools for working.** Five pens, highlighter, text, eraser and select, on squared,
-  lined, dotted or plain paper, in white or black.
-- **Export.** PDF or image. A notebook's pages come out as A4 pages.
-- **Keeps your writing.** If the connection drops, work stays on the device and is sent later.
+Give a friend the board's six-letter code and you see each other's strokes while they are
+still being drawn.
 
-![A page of a notebook](docs/notebook.jpg)
+![Two screens side by side. Sam draws a sine curve and Alex adds a cosine, and each appears on both](docs/live.gif)
+
+A code doesn't let anyone in by itself. It asks the owner, who lets them in or declines.
+Someone who is taken off a board loses it straight away.
+
+<img src="docs/sharing.jpg" alt="The share panel: a code, and a request from Alex with the buttons Let in and Decline" width="560">
+
+## Notebook or whiteboard
+
+A **notebook** is A4 pages that scroll down, with a blank one always waiting at the end.
+A **whiteboard** goes on in every direction. Both work on a phone too.
+
+| Notebook | On a phone | Whiteboard, in black |
+|---|---|---|
+| <img src="docs/notebook.jpg" alt="A lined notebook page about convergence" width="400"> | <img src="docs/phone.jpg" alt="The same notebook on a phone" width="170"> | <img src="docs/black.jpg" alt="Sine and cosine on a black board" width="320"> |
+
+## Everything it does
+
+**Writing**
+- Five ballpoints and a highlighter, three sizes each, with strokes steadied as you write
+- Typed text that sits on the ruled lines
+- An eraser that takes whole strokes, or just the part it touches
+- Select by circling things, then drag them somewhere else
+- Squared, lined, dotted or plain paper. White or black is each person's own choice
+- Once a pencil is used, fingers move the page instead of drawing
+
+**Keeping things in order**
+- Folders inside folders. Drag things in, or use the **⋯** menu
+- Folders are personal: filing a shared board moves it only for you
+- Deleting can be undone, and deleting a folder never deletes what is in it
+
+**Getting work out**
+- PDF, with a notebook's pages as A4 pages and lines that stay sharp when you zoom in
+- On a whiteboard, pages turn at gaps in the writing, so working isn't cut in half
+- PNG image
+
+**Losing the connection**
+- Writing is kept on the device and sent when the connection is back
+
+<details>
+<summary>Gestures and keyboard shortcuts</summary>
+
+| Touch | |
+|---|---|
+| Two fingers | Move and zoom |
+| Two-finger tap | Undo |
+
+| Key | |
+|---|---|
+| `1` to `5` | Pens |
+| `H` `T` `E` `S` | Highlighter, text, eraser, select |
+| `⌘Z` `⇧⌘Z` | Undo, redo |
+| `⌘0` | Back to 100%, or the width of the page |
+| `Space` and drag | Move the board |
+| `Delete` | Remove what is selected |
+
+</details>
 
 ## How it is built
 
-| Part | What |
-|---|---|
-| Page | Plain JavaScript modules and a canvas. No framework, no build step |
-| Database | Postgres, hosted by [Supabase](https://supabase.com) |
-| Signing in | Supabase Auth: Google, or a six-digit code by email. No passwords |
-| Live writing | Supabase Realtime, on a private channel for each board |
-| Hosting | [Vercel](https://vercel.com) |
+Plain JavaScript modules and a canvas, with no framework and no build step.
 
-The page can't read any table. It can only call the functions in
-[`cloud/setup.sql`](cloud/setup.sql), and each one checks who is asking.
+```mermaid
+flowchart LR
+  P["The page<br>on Vercel"] -->|"Google or an email code"| A["Supabase Auth"]
+  P -->|"save and load"| F["Database functions"]
+  F --> D[("Postgres")]
+  P <-->|"strokes as they are drawn"| R["Supabase Realtime<br>one private channel per board"]
+```
+
+- **The database decides who sees what.** The page can't read any table. It can only call
+  the functions in [`cloud/setup.sql`](cloud/setup.sql), and each one checks who is asking.
+  [The tests](dev/setup.test.js) try to get round them.
+- **It stays quick on a full board.** Finished ink is kept as a hidden picture. While you
+  write, only the patch around the pen is redrawn.
+- **Strokes are small.** Points are saved as steps from the last one, about five
+  characters each.
+- **PDFs are made in the browser**, by a small writer in [`export.js`](export.js).
+- **It all runs offline for development.** `npm run dev` stands in for Supabase, with
+  Postgres in memory, sign-in and live channels.
 
 ## Try it on this computer
 
@@ -61,7 +120,7 @@ To run a copy of your own, follow these steps.
 1. Make a project at [supabase.com](https://supabase.com/dashboard), in the region nearest you.
 2. **SQL Editor**: paste all of `cloud/setup.sql` and run it. Running it again is safe.
 3. **Realtime > Settings**: turn off *Allow public access*.
-4. Copy the project URL and the *publishable* key into `cloud.js`. Both are safe to
+4. Put your own project URL and *publishable* key in `cloud.js`. Both are safe to
    publish. Never put a *secret* or *service_role* key there.
 
 ### 2. The site
