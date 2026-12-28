@@ -84,7 +84,9 @@
 <div id="leaf" hidden></div>
 
 <main id="home" class="busy" hidden>
-  <header class="rail"><span>Revision boards</span><button id="person" aria-label="Your account"></button></header>
+  <header class="rail"><span>Revision boards</span>
+    <button id="trash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/></svg>Trash</button>
+    <button id="person" aria-label="Your account"></button></header>
   <div class="page">
     <div class="head">
       <nav id="trail" aria-label="Folders above this one" hidden></nav>
@@ -99,6 +101,10 @@
       </div>
     </form>
     <ul id="asks"></ul>
+    <section id="bin" hidden>
+      <p id="bin-note"></p>
+      <ul id="discarded"></ul>
+    </section>
     <div id="list">
       <button id="new"><i class="sheet"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></i><span>New</span></button>
     </div>
@@ -132,6 +138,16 @@
 
 <div id="choices" popover></div>
 <dialog id="namer"><form method="dialog"><h2></h2><input aria-label="Name" maxlength="80" autocomplete="off" enterkeyhint="done"><footer><button type="button" class="soft" onclick="this.closest('dialog').close()">Cancel</button><button class="main" value="yes"></button></footer></form></dialog>
+<dialog id="purge" aria-labelledby="purge-title" aria-describedby="purge-detail">
+  <form method="dialog">
+    <h2 id="purge-title"></h2>
+    <p id="purge-detail">This removes the board and everything on it for everyone. You can’t undo this.</p>
+    <footer>
+      <button class="soft" value="cancel" autofocus>Cancel</button>
+      <button class="main" value="delete">Delete forever</button>
+    </footer>
+  </form>
+</dialog>
 <dialog id="mover"><h2></h2><div></div><footer><button type="button" class="soft" onclick="this.closest('dialog').close()">Cancel</button></footer></dialog>
 
 <button id="find" hidden>Back to my work</button>

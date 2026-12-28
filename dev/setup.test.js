@@ -97,16 +97,56 @@ test('folders are personal, nest, and never lose what is in them', async () => {
   assert.deepEqual((await call(bob, 'board_mine')).folders.map((f) => f.name), ['Maths']);
 });
 
-test('deleting is for everyone, can be undone, and an old copy cannot revive it', async () => {
-  const board = id('b');
+test('only the owner sees Trash and restoring brings back the folder, sharing and ink', async () => {
+  const board = id('b'), folder = (await call(bob, 'board_mine')).folders[0].id;
+  await call(bob, 'board_file', { board, into_folder: folder });
+  const code = await call(bob, 'board_share', { board });
+  await call(ann, 'board_ask', { code });
+  await call(bob, 'board_answer', { board, person: ann, yes: true });
+  await call(bob, 'board_set_preview', { board, src: 'data:image/png;base64,AAAA' });
   await call(bob, 'board_delete', { board });
+  const mine = await call(bob, 'board_mine'), theirs = await call(ann, 'board_mine');
+  assert.equal(mine.boards.length, 0);
+  assert.equal(mine.trash[0].id, board);
+  assert.equal(mine.trash[0].name, 'Analysis');
+  assert.equal(theirs.trash.length, 0);
+  assert(!theirs.boards.some((b) => b.id === board));
+  assert.deepEqual(await call(ann, 'board_previews', { boards: [board] }), []);
+  assert.equal((await call(bob, 'board_previews', { boards: [board] })).length, 1);
   await assert.rejects(call(bob, 'board_sync', { board, adds: ink }), no('PT403'));
-  await call(bob, 'board_delete', { board, undo: true });
-  assert.equal((await call(bob, 'board_sync', { board })).n, 1);
-  await call(bob, 'board_delete', { board });
+  await assert.rejects(call(ann, 'board_delete', { board, undo: true }), no('PT403'));
+  await assert.rejects(call(ann, 'board_purge', { board, trashed_at: mine.trash[0].trashed }), no('PT403'));
   await db.query(`update whiteboard.boards set gone = now() - interval '31 days' where id = $1`, [board]);
   await call(null, 'board_awake');
-  assert.equal((await db.query('select * from whiteboard.strokes where board = $1', [board])).rows.length, 0);
+  await call(bob, 'board_delete', { board, undo: true });
+  assert.equal((await call(ann, 'board_sync', { board })).n, 1);
+  const restored = await call(bob, 'board_mine');
+  assert.equal(restored.boards[0].folder, folder);
+  assert.deepEqual(restored.trash, []);
+});
+
+test('permanent deletion requires the current Trash entry and prevents revival', async () => {
+  const board = id('b');
+  const trash = async () => {
+    await call(bob, 'board_delete', { board });
+    const [item] = (await call(bob, 'board_mine')).trash;
+    return { board, trashed_at: item.trashed };
+  };
+  const old = await trash();
+  await call(bob, 'board_delete', { board, undo: true });
+  await assert.rejects(call(bob, 'board_purge', old), no('PT403'));
+  await assert.rejects(call(bob, 'board_purge', { board, trashed_at: null }), no('PT403'));
+  const current = await trash();
+  await assert.rejects(call(bob, 'board_purge', old), no('PT403'));
+  await assert.rejects(call(null, 'board_purge', current), no('42501'));
+  await call(bob, 'board_purge', current);
+  assert.deepEqual((await call(bob, 'board_mine')).trash, []);
+  for (const table of ['strokes', 'members', 'requests']) {
+    assert.equal((await db.query(`select * from whiteboard.${table} where board = $1`, [board])).rows.length, 0);
+  }
+  const row = (await db.query('select settings, preview, code from whiteboard.boards where id = $1', [board])).rows[0];
+  assert.deepEqual(row, { settings: {}, preview: null, code: null });
+  await assert.rejects(call(bob, 'board_delete', { board, undo: true }), no('PT403'));
   for (const who of [bob, cat]) await assert.rejects(call(who, 'board_sync', { board, adds: ink }), no('PT403'));
 });
 

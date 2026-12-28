@@ -52,7 +52,8 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
 **Keeping things in order**
 - Folders inside folders. Drag things in, or use the **⋯** menu
 - Folders are personal: filing a shared board moves it only for you
-- Deleting can be undone, and deleting a folder never deletes what is in it
+- Move boards and notebooks to **Trash**. Restore them to their folder or confirm **Delete forever**.
+- Deleting a folder never deletes what is in it
 
 **Getting work out**
 - PDF, with a notebook's pages as A4 pages and lines that stay sharp when you zoom in
@@ -177,7 +178,11 @@ page then shows only the Google button.
   co-owner can write, rename, pass on the code, and leave.
 - Someone who is declined can ask again the next day.
 - Folders are personal: filing a shared board does not move it for anyone else.
-- Deleting a board can be undone for a few seconds. It is erased after 30 days.
+- Only the owner sees a shared board in **Trash**. Others regain access when it is restored.
+  Boards stay there until the owner confirms **Delete forever**. That removes the content,
+  preview, sharing code, requests and memberships, keeping the ID reserved against stale copies.
+- When upgrading an existing site, run [`cloud/setup.sql`](cloud/setup.sql) before deploying
+  the app to enable Trash and stop the previous 30-day cleanup.
 - Writing done without a connection is kept on the device and sent later. Opening the
   site in the first place needs a connection.
 - `api/awake.js` runs every six hours so that a free database does not go to sleep.

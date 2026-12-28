@@ -54,12 +54,16 @@ export class Shelf {
 
   /** The board with this code, if it has been open here before. */
   find(code) {
-    return [...this.#boards.values()].find((b) => b.code === code)?.id;
+    return [...this.#boards.values()].find((b) => !b.trashed && b.code === code)?.id;
   }
 
   /** The boards worth showing, latest first. */
   list() {
-    return [...this.#boards.values()].filter((b) => !b.out && (b.n || b.name || b.code)).sort((a, b) => (b.changed ?? 0) - (a.changed ?? 0));
+    return [...this.#boards.values()].filter((b) => !b.out && !b.trashed && (b.n || b.name || b.code)).sort((a, b) => (b.changed ?? 0) - (a.changed ?? 0));
+  }
+
+  trash() {
+    return [...this.#boards.values()].filter((b) => b.trashed).sort((a, b) => Date.parse(b.trashed) - Date.parse(a.trashed));
   }
 
   /** Boards with changes that never got online. */
@@ -73,14 +77,14 @@ export class Shelf {
     const ours = new Set(theirs.map((b) => b.id));
     for (const { id, n, changed, name, paper, ...rest } of theirs) {
       const b = this.about(id) ?? {}, said = b.unsaid ?? {};
-      const next = { ...rest, online: true, out: false, n: Math.max(n, b.waiting ? b.n ?? 0 : 0), changed: Math.max(changed, b.waiting ? b.changed ?? 0 : 0), name: said.name ?? name, paper: said.paper ?? paper };
+      const next = { trashed: null, ...rest, online: true, out: false, n: Math.max(n, b.waiting ? b.n ?? 0 : 0), changed: Math.max(changed, b.waiting ? b.changed ?? 0 : 0), name: said.name ?? name, paper: said.paper ?? paper };
       delete next.pv;
       if (Object.keys(next).some((key) => (next[key] ?? null) !== (b[key] ?? null))) this.write(id, next);
     }
     for (const id of before) {
       if (ours.has(id) || !this.about(id)) continue;
       // Not ours any more. If it holds ink that never got online, it may yet come back.
-      if (this.about(id).waiting) this.write(id, { out: true });
+      if (this.about(id).waiting && !this.about(id).trashed) this.write(id, { out: true });
       else this.drop(id);
     }
   }

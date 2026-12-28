@@ -79,6 +79,7 @@ export class Live {
 
   /** Send what is still waiting on a board that is not open. */
   static async deliver(id, shelf) {
+    if (shelf.about(id)?.trashed) return;
     const board = new Live(id, shelf, quiet);
     await board.#load();
     board.close();
