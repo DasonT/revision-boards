@@ -40,6 +40,10 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
 - Lines, arrows, rectangles and ellipses. Nearly level lines go level, and nearly round
   ellipses become circles
 - Typed text that sits on the ruled lines
+- Paste a copied image with **⌘V** or **Ctrl+V**, or choose **Paste image** in the
+  board menu where supported. Drag to position it and pull the corner to resize.
+  The eraser leaves pictures alone so you can rub out notes over them. Use **Select**
+  and **Delete** to remove a picture.
 - An eraser that takes whole strokes, or just the part it touches
 - Select by circling things, then drag them somewhere else, or drag the corner to resize
 - Squared, lined, dotted or plain paper. White or black is each person's own choice
@@ -72,6 +76,7 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
 | `H` `T` `E` `S` | Highlighter, text, eraser, select |
 | `L` `A` `R` `O` | Line, arrow, rectangle, ellipse |
 | `Shift` while drawing a shape | Squares, circles, and lines at 45° |
+| `⌘V` or `Ctrl+V` | Paste an image |
 | `⌘Z` `⇧⌘Z` | Undo, redo |
 | `⌘0` | Back to 100%, or the width of the page |
 | `Space` and drag | Move the board |
@@ -183,7 +188,7 @@ page then shows only the Google button.
 |---|---|
 | `app.js` | the page: signing in, tools, opening boards |
 | `library.js` | the home page: folders, requests to join |
-| `board.js`, `ink.js`, `text.js`, `select.js`, `editor.js` | drawing |
+| `board.js`, `ink.js`, `images.js`, `text.js`, `select.js`, `editor.js` | drawing |
 | `live.js`, `shelf.js` | saving, and seeing each other write |
 | `export.js` | images and PDFs |
 | `account.js`, `vendor/auth.js` | signing in (`npm run vendor` rebuilds the latter) |

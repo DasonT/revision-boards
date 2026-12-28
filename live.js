@@ -209,6 +209,7 @@ export class Live {
     const cost = this.#cost();
     if (this.#here < 2 || cost > 30 || !this.#line?.ready) return false;
     if (typeof d === 'function') d = d();
+    if (d[0] === 3) return false; // pictures arrive with the save, never as a live pen stroke
     this.#line.send('ink', { id, d, was: was.filter((w) => w !== id), by: this.#me });
     for (const w of was) this.#watched.delete(w); // they are looking at this one now
     this.#shown = { id, next: performance.now() + Math.max(GLIMPSE, 17 * cost, d[5].length / 20) };
