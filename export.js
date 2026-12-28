@@ -1,11 +1,13 @@
 // Turning the board into a file: one picture of everything, or A4 pages.
 
 import { PAGE, PITCH, SURFACES } from './board.js';
-import { shape, spine } from './ink.js';
+import { loadImage } from './images.js';
+import { extent, shape, spine } from './ink.js';
 import { drawText } from './text.js';
 
 /** Everything on the board as a PNG. */
 export async function toImage(board) {
+  await Promise.all(board.strokes.filter((s) => s.kind === 'image').map((s) => loadImage(s.asset)));
   const canvas = board.picture();
   const blob = await new Promise((done) => canvas.toBlob(done));
   canvas.width = canvas.height = 0; // Safari is slow to hand the memory back
@@ -26,18 +28,6 @@ const WIDE = 1400; // pixels that still read well across an upright page
 const VAST = 2000; // and across a sideways one; past this, look for columns
 const GAP = 60; // clear pixels that set one part of the board apart from another
 const ROW = 4; // pixels, the step when looking for a place to turn the page
-
-/** The space a stroke's ink takes up: [left, top, right, bottom]. */
-function extent({ P, w }) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < P.length; i += 3) {
-    x0 = Math.min(x0, P[i]);
-    x1 = Math.max(x1, P[i]);
-    y0 = Math.min(y0, P[i + 1]);
-    y1 = Math.max(y1, P[i + 1]);
-  }
-  return [x0 - w / 2, y0 - w / 2, x1 + w / 2, y1 + w / 2];
-}
 
 function around(items) {
   const b = [Infinity, Infinity, -Infinity, -Infinity];
@@ -270,23 +260,38 @@ async function lettering(file, { s, line }, k, look) {
     drawText(ctx, { w: s.w, lines: [line] }, color);
     return ctx.getImageData(0, 0, w, h).data;
   };
-  const ink = look.ink[s.color], mask = new Uint8Array(w * h);
-  let data = print('#000000'), emoji = false; // they bring their own colours
-  for (let i = 0, p = 0; i < mask.length; i++, p += 4) {
-    mask[i] = data[p + 3];
-    if (data[p] || data[p + 1] || data[p + 2]) emoji = true;
-  }
-  let dots = Uint8Array.from([1, 3, 5], (i) => parseInt(ink.slice(i, i + 2), 16));
-  if (emoji) {
-    data = print(ink);
-    dots = new Uint8Array(w * h * 3);
-    for (let i = 0, p = 0; i < dots.length; p++) for (let j = 0; j < 3; j++) dots[i++] = data[4 * p + j];
-  }
+  const ink = look.ink[s.color], data = print('#000000');
+  const emoji = data.some((v, i) => i % 4 !== 3 && v); // they bring their own colours
+  const pixels = emoji ? print(ink) : data;
   canvas.width = canvas.height = 0;
-  const image = (w, h, space) => `/Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/Device${space}/BitsPerComponent 8`;
-  const letters = await file.stream(mask, image(w, h, 'Gray'));
-  const n = await file.stream(dots, `${emoji ? image(w, h, 'RGB') : image(1, 1, 'RGB')}/SMask ${letters} 0 R`);
+  const n = await bitmap(file, w, h, pixels, emoji ? null : ink);
   return { n, x: box[0], y: box[1], w: w / fine, h: h / fine };
+}
+
+/** Keep the original pixels, even when the picture has been resized on the page. */
+async function photo(file, s) {
+  await loadImage(s.asset);
+  const { image } = s.asset, canvas = document.createElement('canvas');
+  const w = (canvas.width = image.naturalWidth), h = (canvas.height = image.naturalHeight);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, 0, 0);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  canvas.width = canvas.height = 0;
+  const [x, y, right, bottom] = s.box;
+  return { n: await bitmap(file, w, h, data), x, y, w: right - x, h: bottom - y };
+}
+
+/** Separate colours and opacity so that paper and earlier ink show through. */
+async function bitmap(file, w, h, data, ink) {
+  const mask = new Uint8Array(w * h);
+  const dots = ink ? Uint8Array.from([1, 3, 5], (i) => parseInt(ink.slice(i, i + 2), 16)) : new Uint8Array(w * h * 3);
+  for (let i = 0; i < mask.length; i++) {
+    mask[i] = data[4 * i + 3];
+    if (!ink) for (let j = 0; j < 3; j++) dots[3 * i + j] = data[4 * i + j];
+  }
+  const image = (w, h, space) => `/Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/Device${space}/BitsPerComponent 8`;
+  const alpha = await file.stream(mask, image(w, h, 'Gray'));
+  return file.stream(dots, `${ink ? image(1, 1, 'RGB') : image(w, h, 'RGB')}/SMask ${alpha} 0 R`);
 }
 
 function inked({ h, k, m = MARGIN, left, top, items }, look) {
@@ -370,11 +375,21 @@ export async function toPdf(board) {
   const file = new PdfFile();
   const sheets = new Map(); // written once, and shared by every page like it
   const pages = [];
-  const pictures = [];
+  const pictures = [], photos = new Map();
   for (const page of board.kind === 'notebook' ? leaves(board) : layOut(board.strokes, PITCH[board.paper] ?? 0)) {
     const kind = `${page.w} ${page.k}`;
     if (!sheets.has(kind)) sheets.set(kind, await file.stream(ruled(board.paper, look, page)));
-    for (const it of page.items) if (it.line) pictures.push((it.picture = await lettering(file, it, page.k, look)));
+    for (const it of page.items) {
+      if (it.line) pictures.push((it.picture = await lettering(file, it, page.k, look)));
+      if (it.s.kind === 'image') {
+        if (!photos.has(it.s)) {
+          const p = await photo(file, it.s);
+          photos.set(it.s, p);
+          pictures.push(p);
+        }
+        it.picture = photos.get(it.s);
+      }
+    }
     const ink = await file.stream(inked(page, look));
     pages.push(file.add(
       `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${page.w} ${page.h}]/Resources 3 0 R` +

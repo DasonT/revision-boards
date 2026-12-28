@@ -3,6 +3,7 @@
 //
 // Points are kept in flat arrays: [x, y, pressure, x, y, pressure, ...]
 
+import { validImage } from './images.js';
 import { LONGEST, makeText } from './text.js';
 
 const TAU = Math.PI * 2;
@@ -408,6 +409,7 @@ function toBox([x0, y0, x1, y1], ax, ay, bx, by) {
 /** Does an eraser of radius r moving from a to b touch this stroke? */
 export function touched(s, [ax, ay], [bx, by], r) {
   if (missesBox(s.box, ax, ay, bx, by, r)) return false;
+  if (s.kind === 'image') return toBox(s.box, ax, ay, bx, by) < r;
   if (s.kind === 'text') return s.lines.some(({ box }) => toBox(box, ax, ay, bx, by) < r);
   const P = s.P, reach = r + s.w / 2;
   if (P.length === 3) return toSegment(P[0], P[1], ax, ay, bx, by) < reach;
@@ -473,6 +475,13 @@ function turns(X, Y, x, y) {
 
 /** Visits some twenty places along a stroke, all as far apart, or on typed words. */
 function along(s, visit) {
+  if (s.kind === 'image') {
+    const [x, y, right, bottom] = s.box;
+    for (let i = 1; i < 10; i += 2) for (let j = 1; j < 10; j += 2) {
+      visit(x + (right - x) * i / 10, y + (bottom - y) * j / 10);
+    }
+    return;
+  }
   if (s.kind === 'text') {
     for (const { box } of s.lines) for (let x = box[0] + s.w / 4; x < box[2]; x += s.w / 2) visit(x, (box[1] + box[3]) / 2);
     return;
@@ -518,6 +527,7 @@ export function caught(strokes, loop) {
 
 /** How far a stroke or words reach, to the edge of the ink. */
 export function extent(s) {
+  if (s.kind === 'image') return s.box;
   const m = s.kind === 'text' ? 0 : s.w / 2;
   const b = [Infinity, Infinity, -Infinity, -Infinity];
   const visit = (x0, y0, x1 = x0, y1 = y0) => {
@@ -534,6 +544,7 @@ export function extent(s) {
 /** The same stroke or words in another place. The points stay exactly as far
  *  apart, however often it is moved. */
 export function moved(s, dx, dy, id) {
+  if (s.kind === 'image') return { ...s, id, box: s.box.map((v, i) => v + (i % 2 ? dy : dx)) };
   const snap = (v) => Math.round(v * s.q) / s.q; // to its own grid
   dx = snap(dx);
   dy = snap(dy);
@@ -545,8 +556,9 @@ export function moved(s, dx, dy, id) {
 
 /** The same stroke or words, f times the size, with the point (ax, ay) staying put. */
 export function scaled(s, f, ax, ay, id) {
-  const w = Math.round(s.w * f * 100) / 100, q = Math.max(4, Math.round(s.q / f)); // no finer than it was, or it takes more room
   const x = (v) => ax + (v - ax) * f, y = (v) => ay + (v - ay) * f;
+  if (s.kind === 'image') return { ...s, id, box: s.box.map((v, i) => i % 2 ? y(v) : x(v)) };
+  const w = Math.round(s.w * f * 100) / 100, q = Math.max(4, Math.round(s.q / f)); // no finer than it was, or it takes more room
   if (s.kind === 'text') return makeText({ ...s, id, w, q, x: x(s.x), y: y(s.y), wide: Math.round(s.wide * f) });
   return makeStroke({ ...s, id, w, q, P: s.P.map((v, i) => (i % 3 === 2 ? v : i % 3 ? y(v) : x(v))) });
 }
@@ -600,6 +612,8 @@ const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 /** About five characters per point: whole-number steps from the last point. */
 export function pack(s) {
+  // live.js measures every stroke by the length of its sixth field.
+  if (s.kind === 'image') return [3, 0, 0, s.z, s.q, s.asset.src, ...s.box];
   if (s.kind === 'text') return [2, s.color, s.w, s.z, s.q, s.text, s.x, s.y, s.wide];
   let text = '';
   const last = [0, 0, 0];
@@ -623,6 +637,13 @@ export function pack(s) {
  *  come from anywhere. */
 export function unpack(id, d) {
   const [kind, color, w, z, q, text, ball] = Array.isArray(d) ? d : [];
+  if (kind === 3) {
+    const box = d.slice(6);
+    if (box.length !== 4 || !box.every((v) => Number.isFinite(v) && Math.abs(v) < 1e7)) return null;
+    if (box[2] <= box[0] || box[3] <= box[1] || !Number.isFinite(z) || Math.abs(z) >= 1e15) return null;
+    if (!Number.isInteger(q) || q < 4 || q > 128 || !validImage(text)) return null;
+    return { id, kind: 'image', z, q, asset: { src: text }, box, P: [] };
+  }
   if (typeof text !== 'string' || !(w > 0 && w < 200 && q > 0 && Math.abs(z) < 1e15)) return null;
   const hl = kind === 1;
   if (![0, 1, 2].includes(kind) || ![0, 1, 2, 3, 4].slice(0, hl ? 4 : 5).includes(color)) return null;

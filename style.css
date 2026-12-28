@@ -625,6 +625,7 @@ button {
 #finger[aria-checked='true'] i::after {
   transform: translateX(20px);
 }
+#paste,
 #image,
 #pdf,
 #clear {

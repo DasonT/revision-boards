@@ -5,6 +5,7 @@ import { Board, ME, PAGE, PITCH, SURFACES } from './board.js';
 import { cloud } from './cloud.js';
 import { Editor } from './editor.js';
 import { browserFiles, toImage, toPdf } from './export.js';
+import { readImage } from './images.js';
 import { EVEN, Trace, carve, caught, figure, makeStroke, moved, pack, scaled, touched, unpack } from './ink.js';
 import { Library, called, menu } from './library.js';
 import { Live } from './live.js';
@@ -190,6 +191,7 @@ function step(from, to) {
     done = true;
   }
   refreshButtons();
+  refreshHint();
   hideToast();
   look();
 }
@@ -327,6 +329,7 @@ function rubTo(to) {
   rub.at = to;
   const gone = [], left = [], busy = taken();
   for (const s of board.strokes) {
+    if (s.kind === 'image') continue; // erase notes over a picture without losing it
     if (busy.has(s.id)) continue; // it is not where it was
     if (prefs.whole) {
       if (touched(s, from, to, r)) gone.push(s);
@@ -527,7 +530,13 @@ function press(e) {
 /** How much smaller or larger these can be made: still legible, and still on the page. */
 function limits(strokes, [x0, y0, x1, y1]) {
   let least = 0, most = Infinity;
-  for (const { kind, w } of strokes) {
+  for (const { kind, w, box } of strokes) {
+    if (kind === 'image') {
+      const edge = Math.max(box[2] - box[0], box[3] - box[1]);
+      least = Math.max(least, 16 / edge);
+      most = Math.min(most, 16000 / edge);
+      continue;
+    }
     least = Math.max(least, (kind === 'text' ? 6 : 0.3) / w);
     most = Math.min(most, 190 / w);
   }
@@ -921,6 +930,68 @@ for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
   );
 }
 
+/* ---------- pasting pictures ---------- */
+
+const imageType = (type) => /^image\/(png|jpeg|webp|gif|bmp|avif)$/i.test(type);
+
+addEventListener('paste', (e) => {
+  if (!store || e.defaultPrevented || e.target.closest?.('input, textarea, [contenteditable]')) return;
+  const data = e.clipboardData;
+  if (!data) return;
+  const file = Array.from(data.files).find((f) => imageType(f.type))
+    ?? Array.from(data.items).find((item) => item.kind === 'file' && imageType(item.type))?.getAsFile();
+  if (!file) return; // leave ordinary text pastes alone
+  e.preventDefault();
+  pasteImage(file);
+});
+
+// A touch screen may have no keyboard to bring up Paste.
+if (navigator.clipboard?.read) {
+  $('paste').hidden = false;
+  $('paste').addEventListener('click', async () => {
+    const here = store;
+    show(null);
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find(imageType);
+        if (!type) continue;
+        const file = await item.getType(type);
+        if (store === here) pasteImage(file);
+        return;
+      }
+      if (store === here) toast('Copy an image first.');
+    } catch {
+      if (store === here) toast('Allow clipboard access or use the paste shortcut.');
+    }
+  });
+}
+
+async function pasteImage(file) {
+  const here = store;
+  let asset;
+  try {
+    asset = await readImage(file);
+  } catch {
+    if (store === here) toast('Couldn’t open that image. Try a screenshot.');
+    return;
+  }
+  if (store !== here) return;
+  if (stroke || rub || loop || hold?.going || editor.at) return toast('Finish editing, then paste again.');
+  show(null);
+  pick('select');
+  board.halt();
+  fit = false;
+
+  const box = board.imageBox(asset.image.naturalWidth, asset.image.naturalHeight);
+  const q = Math.max(4, Math.round(16 * board.zoom));
+  const picture = { id: newId(), kind: 'image', asset, box, q, z: board.top + 1, P: [] };
+  board.change([picture], []);
+  log([picture], []);
+  select([picture]);
+  refreshHint();
+  look();
+}
+
 /* ---------- keyboard ---------- */
 
 addEventListener('keydown', (e) => {
@@ -1068,6 +1139,7 @@ function pick(tool) {
 }
 
 $('options').addEventListener('click', (e) => {
+  if (e.target.closest('[data-delete]') && !hold?.going) return remove(board.selection);
   const { size, hue, ink, whole, shape } = e.target.closest('button')?.dataset ?? {};
   if (size) prefs.size[sort()] = +size;
   if (shape) prefs.shape = shape;
@@ -1116,7 +1188,11 @@ function refreshTools() {
       <button class="word" data-whole="yes" ${press(prefs.whole)}>Whole stroke</button>
       <button class="word" data-whole="no" ${press(!prefs.whole)}>Precise</button>`;
   }
-  if (k === 'select') html = `<span>${board.marked.size ? 'Drag to move, or the corner to resize' : `Circle or ${navigator.maxTouchPoints > 1 ? 'tap' : 'click'} something to move it`}</span>`;
+  if (k === 'select') {
+    if (!board.marked.size) html = `<span>Circle or ${navigator.maxTouchPoints > 1 ? 'tap' : 'click'} something to move it</span>`;
+    else if (board.selection.some((s) => s.kind === 'image')) html = '<span>Drag the corner to resize</span><button class="word" data-delete>Delete</button>';
+    else html = '<span>Drag to move, or the corner to resize</span>';
+  }
   $('options').innerHTML = html;
   canvas.classList.toggle('rub', k === 'eraser');
   canvas.classList.toggle('type', k === 'text');
@@ -1763,7 +1839,7 @@ function refreshHint() {
     : kind() === 'shape'
     ? [['Drag', 'to draw a shape'], touch ? ['Two-finger tap', 'undoes'] : ['Shift', 'for squares and circles']]
     : !touch
-    ? [['Drag', 'to write'], ['Scroll', 'to move'], ['Pinch', 'to zoom']]
+    ? [['Drag', 'to write'], ['Scroll', 'to move'], ['Pinch', 'to zoom'], ['Paste', 'to add an image']]
     : fingerDraws()
       ? [['Pencil or finger', 'writes'], ['Two fingers', 'move and zoom'], ['Two-finger tap', 'undoes']]
       : [['Pencil', 'writes'], ['One finger', 'moves the board'], ['Two fingers', 'zoom'], ['Two-finger tap', 'undoes']];

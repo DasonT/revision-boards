@@ -7,6 +7,7 @@
 // along and only the newly exposed edge is painted. Strokes that are being moved
 // are taken out of it, and drawn on top as a small picture of their own.
 
+import { loadImage } from './images.js';
 import { extent, makeStroke, shape, spine } from './ink.js';
 import { drawText } from './text.js';
 
@@ -187,6 +188,28 @@ export class Board {
     if (this.kind !== 'notebook') return [x, y];
     const foot = (this.pages - 1) * PAGE.step + PAGE.h;
     return [Math.min(PAGE.w + OVER, Math.max(-OVER, x)), Math.min(foot + OVER, Math.max(-OVER, y))];
+  }
+
+  /** Fit a pasted picture below the pens, on the visible part of the current sheet. */
+  imageBox(w, h) {
+    let [left, top, right, bottom] = this.window;
+    top += Math.min(this.head / this.zoom, (bottom - top) / 2);
+    if (this.kind === 'notebook') {
+      const page = this.page * PAGE.step;
+      left = Math.max(left, 0);
+      right = Math.min(right, PAGE.w);
+      // At high zoom the gap between sheets can fill the screen.
+      const room = (bottom - top) / 3;
+      bottom = Math.min(bottom, page + PAGE.h);
+      if (bottom - top < room) {
+        this.pan(0, (bottom - room - top) * this.zoom);
+        top = bottom - room;
+      }
+      top = Math.max(top, page);
+    }
+    const scale = Math.min(1 / this.zoom, 0.75 * (right - left) / w, 0.75 * (bottom - top) / h);
+    const x = (left + right - w * scale) / 2, y = (top + bottom - h * scale) / 2;
+    return [x, y, x + w * scale, y + h * scale];
   }
 
   /** How far these strokes should move, so that they do not end up off the paper. */
@@ -375,6 +398,14 @@ export class Board {
       if (last && inOrder(last, s) > 0) sort = true;
       this.strokes.push(s);
       this.byId.set(s.id, s);
+      if (s.kind === 'image' && !s.asset.image) {
+        loadImage(s.asset).then(() => {
+          if (this.byId.get(s.id) !== s) return;
+          for (const g of this.held.values()) if (g.strokes.includes(s)) g.picture = null;
+          this.#dirty.push(s.box);
+          this.draw();
+        }).catch(() => {}); // a damaged picture must not stop the rest of a shared board
+      }
       this.#points += s.P.length / 3;
       if (this.others.has(s.id)) this.ghost(s.id, s, 50); // draw what is left of it first
       else this.#dirty.push(s.box);
@@ -792,6 +823,11 @@ export class Board {
 
   #ink(ctx, s, path) {
     const look = SURFACES[this.surface];
+    if (s.kind === 'image') {
+      const [x, y, right, bottom] = s.box;
+      if (s.asset.image) ctx.drawImage(s.asset.image, x, y, right - x, bottom - y);
+      return;
+    }
     if (s.kind === 'text') return drawText(ctx, s, look.ink[s.color]);
     path ??= s.path ||= shape(s);
     if (s.kind === 'hl') {
@@ -810,6 +846,7 @@ export class Board {
   /** The light around a stroke that is selected, reaching this far. */
   #glow(ctx, s, m) {
     ctx.fillStyle = ctx.strokeStyle = SURFACES[this.surface].glow;
+    if (s.kind === 'image') return; // the selection frame leaves transparent areas clear
     const path = new Path2D();
     if (s.kind === 'text') {
       const [x0, y0, x1, y1] = extent(s);
@@ -878,7 +915,7 @@ export class Board {
   #lay(g) {
     if (!g.box) return;
     this.screen.setTransform(1, 0, 0, 1, 0, 0);
-    this.screen.globalCompositeOperation = SURFACES[this.surface].over;
+    this.screen.globalCompositeOperation = g.strokes.some((s) => s.kind === 'image') ? 'source-over' : SURFACES[this.surface].over;
     this.screen.drawImage(g.picture.canvas, ...g.spot);
     this.screen.globalCompositeOperation = 'source-over';
   }
