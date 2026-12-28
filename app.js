@@ -111,7 +111,7 @@ const on = {
     altered = false;
     goHome();
     shelf.drop(id);
-    toast(`You can’t open ${what}. It’s been deleted, or its owner hasn’t given you access.`);
+    toast(`You can’t open ${what}. It’s in Trash, has been deleted, or its owner hasn’t given you access.`);
   },
   writing(id, d, insteadOf) {
     clearTimeout(ghosts.get(id));
@@ -1454,6 +1454,7 @@ function openBoard(id, settings) {
   if (settings && /select|eraser/.test(prefs.tool)) prefs.tool = 0; // there is nothing on a new board for these
   const last = prefs.board === id ? prefs : null; // it was open when the page was left
   const about = shelf.about(id);
+  if (about?.trashed) return goHome('trash');
   const view = last?.view ?? about?.view ?? null;
   const code = last?.code ?? about?.code ?? null;
   Object.assign(prefs, { board: id, code, view });
@@ -1624,6 +1625,7 @@ function badge() {
 const homeEvents = {
   open: (id) => openBoard(id),
   go: (folder) => goHome(folder),
+  deliver: (id) => Live.deliver(id, shelf),
   toast: (...args) => toast(...args),
   /** The owner has let us in. */
   inn(b) {
@@ -1641,6 +1643,7 @@ const homeEvents = {
 };
 
 $('leave').addEventListener('click', () => goHome());
+$('trash').addEventListener('click', () => goHome('trash'));
 $('new').addEventListener('click', () => {
   const start = (kind, paper) => openBoard(newBoardId(), { kind, paper, ...(library.at && { folder: library.at }) });
   menu($('new'), [
@@ -1654,7 +1657,7 @@ $('new').addEventListener('click', () => {
 async function goHome(folder = shelf.about(store?.id)?.folder ?? library.at) {
   const kept = putAway();
   const other = library.at !== folder;
-  library.at = folder && (library.folder(folder) || !library.folders.length) ? folder : null;
+  library.at = folder && (folder === 'trash' || library.folder(folder) || !library.folders.length) ? folder : null;
   Object.assign(prefs, { board: '', code: null, view: null });
   remember();
   address(library.at ? `/${library.at}` : '');
@@ -1919,8 +1922,12 @@ function welcome(person) {
     if (prefs.board && from === prefs.start) address(prefs.code ?? prefs.board, true);
   }
   remember();
-  visit();
-  shelf.ready.then(deliver);
+  // Check cached Trash entries before opening a bookmarked board.
+  shelf.ready.then(() => {
+    if (!me) return;
+    visit();
+    deliver();
+  });
   addEventListener('online', deliver);
 }
 

@@ -31,9 +31,11 @@ export class Library {
   folders = [];
   asked = []; // codes the owner has yet to answer
   wanting = []; // people we have yet to answer: { board, name, kind, person, email }
-  at = null; // the folder that is open; null at the top
+  at = null; // folder id, 'trash', or null at the top
   shown = false;
 
+  #trashReady = null; // the server can list and permanently delete trashed boards
+  #pending = new Set();
   #known = false; // have we heard from the database, now or on an earlier visit?
   #stamp = 0; // goes up with every change made here
   #drawn = '';
@@ -61,7 +63,8 @@ export class Library {
     const { online } = this.shelf, stamp = this.#stamp;
     const r = await ask('board_mine');
     if (stamp !== this.#stamp) return; // it may be from before what was just done here
-    this.shelf.merge(r.boards, online);
+    this.#trashReady = Array.isArray(r.trash);
+    this.shelf.merge([...r.boards, ...(r.trash ?? [])], online);
     const before = this;
     const seen = new Set(before.wanting.map((w) => w.board + w.person));
     const news = r.wanting.filter((w) => !seen.has(w.board + w.person));
@@ -75,7 +78,7 @@ export class Library {
       else this.on.toast(`You can’t join ${code}. The owner said no, or the board is gone.`);
     }
     this.on.wants(news);
-    await this.#fetchPictures(r.boards);
+    await this.#fetchPictures(this.at === 'trash' ? r.trash ?? [] : r.boards);
     if (this.shown) await this.draw();
   }
 
@@ -126,20 +129,27 @@ export class Library {
   async draw(again = false) {
     const { shelf } = this;
     await shelf.ready;
-    if (this.at && this.#known && !this.folder(this.at)) this.at = null; // it was deleted
+    const trash = this.at === 'trash';
+    if (!trash && this.at && this.#known && !this.folder(this.at)) this.at = null; // it was deleted
     const all = shelf.list(), known = new Set(this.folders.map((f) => f.id));
     const within = (id) => all.filter((b) => (known.has(b.folder) ? b.folder : null) === id);
     const inside = (id) => this.folders.filter((f) => (known.has(f.inside) ? f.inside : null) === id);
-    const folders = inside(this.at), boards = within(this.at);
+    const at = this.at, folders = inside(at), boards = trash ? shelf.trash() : within(at);
     const pictures = await Promise.all(boards.map((b) => shelf.preview(b.id)));
-    if (!this.shown || this.#lift?.up) return;
+    if (!this.shown || this.#lift?.up || this.at !== at) return;
 
-    const state = JSON.stringify([this.at, this.folders, this.asked, this.wanting, all.map((b) => [b.id, b.name, b.folder, b.kind, b.people, b.role, dayOf(b.changed)]), boards.map((b) => b.changed), pictures.map((p) => p?.src.length)]);
+    const state = JSON.stringify([at, this.folders, this.asked, this.wanting, this.#trashReady,
+      all.map((b) => [b.id, b.name, b.folder, b.kind, b.people, b.role, dayOf(b.changed)]),
+      boards.map((b) => [b.id, b.changed, b.trashed, b.name, b.folder]), pictures.map((p) => p?.src.length)]);
     if (state === this.#drawn && !again) return;
     this.#drawn = state;
 
     const first = !this.at && !all.length && !this.folders.length && !this.asked.length && !this.wanting.length;
     $('home').className = first ? 'first' : '';
+    $('trash').hidden = trash;
+    $('join').hidden = $('asks').hidden = $('list').hidden = trash;
+    $('bin').hidden = !trash;
+    if (trash) return this.#drawTrash(boards, pictures);
     this.#trail(first);
 
     $('asks').replaceChildren(
@@ -161,6 +171,25 @@ export class Library {
       else if (b.kind === 'notebook') sheet.append(make('u'));
       const when = dayOf(b.changed);
       return this.#card('board', b.id, called(b), b.people > 1 ? `${when}, shared` : when, sheet, () => this.on.open(b.id));
+    }));
+  }
+
+  #drawTrash(boards, pictures) {
+    $('home').querySelector('h1').textContent = 'Trash';
+    $('trail').hidden = false;
+    $('trail').replaceChildren(make('button', { textContent: TOP, onclick: () => this.on.go(null) }));
+    $('bin-note').textContent = boards.length ? 'Restore a board to its folder or delete it forever.'
+      : this.#trashReady === null ? 'Connect to see all boards in Trash.'
+      : this.#trashReady ? 'Trash is empty.' : 'Trash needs a database update.';
+    $('discarded').replaceChildren(...boards.map((b, i) => {
+      const title = called(b), kind = b.kind === 'notebook' ? 'Notebook' : 'Whiteboard';
+      const preview = make('i', { className: 'sheet' });
+      if (pictures[i]) preview.append(make('img', { alt: '', src: pictures[i].src }));
+      const note = [kind, this.folder(b.folder)?.name, dayOf(Date.parse(b.trashed))].filter(Boolean).join(' · ');
+      const label = make('div', {}, make('b', { textContent: title }), make('small', { textContent: note }));
+      const restore = make('button', { className: 'soft', textContent: 'Restore', onclick: () => this.#restore(b) });
+      const remove = make('button', { textContent: 'Delete forever', onclick: () => this.#confirm(b) });
+      return make('li', {}, preview, label, restore, remove);
     }));
   }
 
@@ -194,7 +223,7 @@ export class Library {
     menu(button, [
       ['Rename', () => this.#rename(kind, id)],
       ...(this.folders.length && !(kind === 'folder' && this.folders.length === 1) ? [['Move to a folder', () => this.#move(kind, id)]] : []),
-      kind === 'folder' ? ['Delete folder', () => this.#unfolder(f), true] : mine ? ['Delete', () => this.#remove(b), true] : ['Leave', () => this.#leave(b), true],
+      kind === 'folder' ? ['Delete folder', () => this.#unfolder(f), true] : mine ? ['Move to Trash', () => this.#remove(b), true] : ['Leave', () => this.#leave(b), true],
     ]);
   }
 
@@ -263,15 +292,70 @@ export class Library {
   }
 
   async #remove(b) {
-    if (b.people > 1 && !confirm(`Delete “${called(b)}” for everyone? ${b.people - 1 === 1 ? 'One other person uses' : `${b.people - 1} other people use`} it.`)) return;
-    if (!b.online) {
-      const kept = b;
-      this.shelf.write(b.id, { out: true });
-      this.draw();
-      return this.on.toast('Deleted.', 'Undo', () => (this.shelf.write(kept.id, { out: false }), this.draw()));
+    if (b.people > 1 && !confirm(`Move “${called(b)}” to Trash? Everyone will lose access until you restore it.`)) return;
+    const done = await this.#trashAction(b, 'move');
+    if (done) this.on.toast('Moved to Trash.', 'Undo', () => this.#restore(b));
+  }
+
+  async #restore(b) {
+    if (await this.#trashAction(b, 'restore')) {
+      if (this.shelf.about(b.id)?.waiting) this.on.deliver(b.id);
+      this.on.toast('Restored to your library.');
     }
-    const done = await this.#change(() => this.shelf.write(b.id, { out: true }), 'board_delete', { board: b.id });
-    if (done !== undefined) this.on.toast('Deleted.', 'Undo', () => this.#change(null, 'board_delete', { board: b.id, undo: true }));
+  }
+
+  #confirm(b) {
+    const box = $('purge');
+    $('purge-title').textContent = `Delete “${called(b)}” forever?`;
+    box.returnValue = '';
+    box.onclose = async () => {
+      if (box.returnValue !== 'delete') return;
+      if (await this.#trashAction(b, 'purge')) this.on.toast('Deleted forever.');
+    };
+    box.showModal();
+  }
+
+  async #trashAction(b, action) {
+    const { id } = b, current = this.shelf.about(id);
+    if (this.#pending.has(id) || !current) return false;
+    if (action === 'move' && current.waiting && (current.online || current.made || navigator.onLine)) {
+      this.on.toast('Let this board finish saving, then try again.');
+      return false;
+    }
+    if (action === 'purge' && (!b.trashed || current.trashed !== b.trashed)) {
+      this.on.toast('This board has changed. Check Trash and try again.');
+      return false;
+    }
+    this.#pending.add(id);
+    try {
+      if (current.online || current.made) {
+        if (!this.#trashReady) await this.pull();
+        if (!this.#trashReady) {
+          this.on.toast('Trash needs a database update.');
+          return false;
+        }
+        this.#stamp++;
+        if (action === 'purge') await ask('board_purge', { board: id, trashed_at: b.trashed });
+        else await ask('board_delete', { board: id, undo: action === 'restore' });
+      }
+      this.#stamp++;
+      if (action === 'purge') {
+        this.#pictures.delete(id);
+        await this.shelf.drop(id);
+      } else {
+        await this.shelf.write(id, { trashed: action === 'move' ? new Date().toISOString() : null });
+      }
+      if (this.shown) await this.draw();
+      if (current.online || current.made) await this.pull().catch(() => {});
+      return true;
+    } catch (e) {
+      this.#stamp++;
+      this.on.toast(e.status ? 'That board may have changed. Check Trash and try again.' : 'Connect to the internet, then try again.');
+      await this.pull().catch(() => {});
+      return false;
+    } finally {
+      this.#pending.delete(id);
+    }
   }
 
   async #leave(b) {

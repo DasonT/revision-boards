@@ -1009,6 +1009,87 @@ button {
   background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
+#trash {
+  margin-left: auto;
+  margin-right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+#trash svg {
+  width: 19px;
+}
+#trash:hover {
+  background: var(--press);
+}
+#bin {
+  grid-column: 1 / -1;
+}
+#bin-note {
+  margin: -12px 0 22px;
+  color: var(--quiet);
+}
+#discarded {
+  margin: 0;
+  padding: 0;
+}
+#discarded li {
+  display: grid;
+  grid-template-columns: 112px 1fr auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--panel-line);
+}
+#discarded .sheet {
+  margin: 0;
+}
+#discarded div {
+  overflow-wrap: anywhere;
+}
+#discarded small {
+  display: block;
+  margin-top: 4px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+#discarded button:last-child {
+  color: var(--danger);
+  font-weight: 650;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+}
+#discarded button:hover {
+  background: var(--press);
+}
+#purge .main {
+  background: #b81c28;
+  color: white;
+}
+#purge p {
+  color: var(--quiet);
+}
+@media (max-width: 620px) {
+  #discarded li {
+    grid-template-columns: 86px 1fr auto;
+    gap: 12px;
+  }
+  #discarded div {
+    grid-column: 2 / -1;
+  }
+  #discarded .soft {
+    grid-column: 1 / 3;
+  }
+  #trash {
+    margin-right: 8px;
+  }
+}
+
 #person {
   width: 34px;
   height: 34px;

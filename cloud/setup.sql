@@ -23,7 +23,7 @@ create table if not exists whiteboard.boards (
   size bigint not null default 0,       -- bytes they take up
   forgot bigint not null default 0,     -- rubbed-out strokes are forgotten up to this change
   changed timestamptz not null default now(),
-  gone timestamptz,                     -- deleted, but it can still be put back for 30 days
+  gone timestamptz,                     -- in Trash until the owner restores it or deletes it forever
   preview text,                         -- a small picture for the library
   preview_v bigint not null default 0
 );
@@ -266,6 +266,14 @@ begin
         'people', (select count(*) from whiteboard.members o where o.board = b.id)
       )), '[]') from whiteboard.members m join whiteboard.boards b on b.id = m.board
       where m.person = _me and b.gone is null),
+    -- Only the owner sees these, even on a shared board. Keep the timestamp
+    -- at full precision so a confirmation only applies to this trip to Trash.
+    'trash', (select coalesce(json_agg(json_build_object(
+        'id', b.id, 'kind', b.kind, 'name', b.settings->>'name', 'folder', m.folder,
+        'role', m.role, 'n', b.n, 'pv', b.preview_v, 'trashed', b.gone,
+        'paper', b.settings->>'paper', 'changed', (extract(epoch from b.changed) * 1000)::bigint
+      ) order by b.gone desc), '[]') from whiteboard.members m join whiteboard.boards b on b.id = m.board
+      where m.person = _me and m.role = 'owner' and b.gone is not null),
     'folders', (select coalesce(json_agg(json_build_object('id', f.id, 'name', f.name, 'inside', f.inside) order by lower(f.name), f.id), '[]')
       from whiteboard.folders f where f.person = _me),
     -- Codes they typed that the owner has yet to answer.
@@ -290,7 +298,7 @@ language sql stable security definer set search_path = ''
 as $$
   select coalesce(json_agg(json_build_object('id', b.id, 'pv', b.preview_v, 'src', b.preview)), '[]')
   from whiteboard.boards b join whiteboard.members m on m.board = b.id and m.person = whiteboard.me()
-  where b.id = any (board_previews.boards[1:40]) and b.gone is null and b.preview is not null;
+  where b.id = any (board_previews.boards[1:40]) and (b.gone is null or m.role = 'owner') and b.preview is not null;
 $$;
 
 create or replace function public.board_set_preview(board text, src text) returns bigint
@@ -303,7 +311,7 @@ begin
     raise sqlstate 'PT400' using message = 'not a picture';
   end if;
   update whiteboard.boards b set preview = src, preview_v = b.preview_v + 1
-  where b.id = board_set_preview.board returning b.preview_v into _pv;
+  where b.id = board_set_preview.board and b.gone is null returning b.preview_v into _pv;
   return _pv;
 end;
 $$;
@@ -394,6 +402,8 @@ declare
   _code text;
 begin
   perform whiteboard.role_on(_board);
+  perform 1 from whiteboard.boards where id = _board and gone is null for update;
+  if not found then raise sqlstate 'PT403' using message = 'not your board'; end if;
   loop
     select code into _code from whiteboard.boards where id = _board;
     exit when _code is not null;
@@ -424,7 +434,7 @@ begin
   if (select count(*) from whiteboard.misses where person = _me and at > now() - interval '10 minutes') >= 20 then
     return json_build_object('state', 'slow');
   end if;
-  select b.id into _board from whiteboard.boards b where b.code = upper(board_ask.code) and b.gone is null;
+  select b.id into _board from whiteboard.boards b where b.code = upper(board_ask.code) and b.gone is null for share;
   if _board is null then
     delete from whiteboard.misses where at < now() - interval '1 hour';
     insert into whiteboard.misses (person) values (_me);
@@ -506,35 +516,51 @@ begin
 end;
 $$;
 
--- The owner deletes a board for everyone, or puts it back.
+-- The owner moves a board to Trash for everyone, or puts it back.
 create or replace function public.board_delete(board text, undo boolean default false) returns void
 language plpgsql security definer set search_path = ''
 as $$
 #variable_conflict use_column
 begin
-  if not exists (select from whiteboard.members m
-    where m.board = board_delete.board and m.person = whiteboard.me() and m.role = 'owner') then
-    raise sqlstate 'PT403' using message = 'only the owner can do that';
-  end if;
+  -- A purge may already be removing the owner. Wait for it before checking membership.
+  perform 1 from whiteboard.boards b join whiteboard.members m on m.board = b.id
+    where b.id = board_delete.board and m.person = whiteboard.me() and m.role = 'owner' for update of b;
+  if not found then raise sqlstate 'PT403' using message = 'only the owner can do that'; end if;
   update whiteboard.boards b set
     gone = case when undo then null else now() end,
     room = replace(gen_random_uuid()::text, '-', '')
-  where b.id = board_delete.board;
+  where b.id = board_delete.board and (b.gone is not null) = undo
+    and exists (select from whiteboard.members m
+      where m.board = b.id and m.person = whiteboard.me() and m.role = 'owner');
+  if not found then raise sqlstate 'PT403' using message = 'not yours or already changed'; end if;
+end;
+$$;
+
+-- Confirmed deletion. Keep the id reserved so an old offline copy cannot recreate it.
+-- Lock the row before removing anything, so a concurrent restore cannot lose work.
+create or replace function public.board_purge(board text, trashed_at timestamptz) returns void
+language plpgsql security definer set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  update whiteboard.boards b set settings = '{}', preview = null, code = null, n = 0, size = 0
+  where b.id = board_purge.board and b.gone = trashed_at
+    and exists (select from whiteboard.members m
+      where m.board = b.id and m.person = whiteboard.me() and m.role = 'owner');
+  if not found then raise sqlstate 'PT403' using message = 'not yours or no longer in Trash'; end if;
+  delete from whiteboard.strokes s where s.board = board_purge.board;
+  delete from whiteboard.requests r where r.board = board_purge.board;
+  delete from whiteboard.members m where m.board = board_purge.board;
 end;
 $$;
 
 /* ---------- upkeep ---------- */
 
--- Keeps a free database from falling asleep, and clears out what was deleted a month
--- ago. The bare id stays, so that an old copy on someone's device cannot revive it.
+-- Keep the free database awake. Only the owner can empty a board from Trash.
 create or replace function public.board_awake() returns void
 language sql security definer set search_path = ''
 as $$
-  delete from whiteboard.strokes s using whiteboard.boards b where b.id = s.board and b.gone < now() - interval '30 days';
-  delete from whiteboard.members m using whiteboard.boards b where b.id = m.board and b.gone < now() - interval '30 days';
-  delete from whiteboard.requests r using whiteboard.boards b where b.id = r.board and b.gone < now() - interval '30 days';
-  update whiteboard.boards set settings = '{}', preview = null, code = null, n = 0, size = 0
-  where gone < now() - interval '30 days' and settings <> '{}';
+  delete from whiteboard.misses where at < now() - interval '1 hour';
 $$;
 
 /* ---------- live strokes ---------- */
