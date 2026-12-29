@@ -45,7 +45,9 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
   The eraser leaves pictures alone so you can rub out notes over them. Use **Select**
   and **Delete** to remove a picture.
 - An eraser that takes whole strokes, or just the part it touches
-- Select by circling things, then drag them somewhere else, or drag the corner to resize
+- Circle items with **Select**, then drag them to move or use the corner to resize.
+  **Copy** and **Paste** work across boards and notebooks. Ink, text and pictures
+  stay editable, and a single undo removes the whole paste.
 - Squared, lined, dotted or plain paper. White or black is each person's own choice
 - Once a pencil is used, fingers move the page instead of drawing
 
@@ -56,6 +58,10 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
 - Deleting a folder never deletes what is in it
 
 **Getting work out**
+
+- Use **Back up** in the library to download a ZIP with one PDF per board or notebook.
+  It keeps your folders, includes shared boards and skips Trash. Connect to the internet
+  so boards you haven't opened here can be included. These are PDF copies for reading.
 - PDF, with a notebook's pages as A4 pages and lines that stay sharp when you zoom in
 - On a whiteboard, pages turn at gaps in the writing, so working isn't cut in half
 - PNG image
@@ -77,7 +83,8 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
 | `H` `T` `E` `S` | Highlighter, text, eraser, select |
 | `L` `A` `R` `O` | Line, arrow, rectangle, ellipse |
 | `Shift` while drawing a shape | Squares, circles, and lines at 45° |
-| `⌘V` or `Ctrl+V` | Paste an image |
+| `⌘C` or `Ctrl+C` | Copy the selection |
+| `⌘V` or `Ctrl+V` | Paste a selection or image |
 | `⌘Z` `⇧⌘Z` | Undo, redo |
 | `⌘0` | Back to 100%, or the width of the page |
 | `Space` and drag | Move the board |

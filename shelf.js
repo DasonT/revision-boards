@@ -115,8 +115,8 @@ export class Shelf {
     });
   }
 
-  ink(id) {
-    return this.#get('ink', (s) => s.getAll(IDBKeyRange.bound([id], [id, []])), []);
+  ink(id, fallback = []) {
+    return this.#get('ink', (s) => s.getAll(IDBKeyRange.bound([id], [id, []])), fallback);
   }
 
   /** Strokes as { id, d, u }: d is the stroke, or null once rubbed out, and u
