@@ -376,7 +376,7 @@ export async function toPdf(board) {
   const sheets = new Map(); // written once, and shared by every page like it
   const pages = [];
   const pictures = [], photos = new Map();
-  for (const page of board.kind === 'notebook' ? leaves(board) : layOut(board.strokes, PITCH[board.paper] ?? 0)) {
+  for (const page of board.kind === 'notebook' || !board.strokes.length ? leaves(board) : layOut(board.strokes, PITCH[board.paper] ?? 0)) {
     const kind = `${page.w} ${page.k}`;
     if (!sheets.has(kind)) sheets.set(kind, await file.stream(ruled(board.paper, look, page)));
     for (const it of page.items) {
@@ -424,11 +424,15 @@ export const browserFiles = {
         if (e.name === 'NotAllowedError' && !tapped) throw { code: 'tap' };
       }
     }
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(file);
-    link.download = filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    download(filename, file);
     return 'downloaded';
   },
 };
+
+export function download(filename, file) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}

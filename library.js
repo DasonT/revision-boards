@@ -146,7 +146,7 @@ export class Library {
 
     const first = !this.at && !all.length && !this.folders.length && !this.asked.length && !this.wanting.length;
     $('home').className = first ? 'first' : '';
-    $('trash').hidden = trash;
+    $('backup').hidden = $('trash').hidden = trash;
     $('join').hidden = $('asks').hidden = $('list').hidden = trash;
     $('bin').hidden = !trash;
     if (trash) return this.#drawTrash(boards, pictures);

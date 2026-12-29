@@ -4,7 +4,7 @@ import { ask, onPerson, ready, remembered, sendCode, signOut, whoIsIt, withCode,
 import { Board, ME, PAGE, PITCH, SURFACES } from './board.js';
 import { cloud } from './cloud.js';
 import { Editor } from './editor.js';
-import { browserFiles, toImage, toPdf } from './export.js';
+import { browserFiles, download, toImage, toPdf } from './export.js';
 import { readImage } from './images.js';
 import { EVEN, Trace, carve, caught, figure, makeStroke, moved, pack, scaled, touched, unpack } from './ink.js';
 import { Library, called, menu } from './library.js';
@@ -758,21 +758,22 @@ function fingerMove(e) {
     Object.assign(g, now);
     return;
   }
-  board.pan(g.x - now.x, g.y - now.y);
-  g.x = now.x;
-  g.y = now.y;
-  if (now.n > 1) {
+  let factor = 1;
+  if (now.n > 1 && now.spread > 0 && g.spread > 0) {
     // Two fingers never keep perfectly still, so ask for a real pinch first.
     if (!g.zooming && Math.abs(now.spread / g.spread - 1) > 0.07) {
       g.zooming = true;
       g.spread = now.spread;
     }
     if (g.zooming) {
-      board.zoomAt(now.x, now.y, now.spread / g.spread);
+      factor = now.spread / g.spread;
       g.spread = now.spread;
     }
   }
-  board.draw(true);
+  // Pan and scale in one update. Both fingers can move before the next frame.
+  board.zoomAt(now.x, now.y, factor, g.x - now.x, g.y - now.y);
+  g.x = now.x;
+  g.y = now.y;
   g.trail.push({ t: e.timeStamp, x: now.x, y: now.y });
   while (g.trail.length > 2 && e.timeStamp - g.trail[0].t > 80) g.trail.shift();
 }
@@ -930,19 +931,125 @@ for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
   );
 }
 
-/* ---------- pasting pictures ---------- */
+/* ---------- copying selections and pasting pictures ---------- */
+
+// Keep the same editable strokes as a save. The plain text is useful in other
+// apps, and the HTML carries the drawing between tabs without a clipboard prompt.
+let copied = null;
+const CLIP_LABEL = 'Revision boards selection';
+const editing = (e) => e.target.closest?.('input, textarea, [contenteditable]');
+
+function copySelection(data) {
+  if (!store || !board.marked.size || hold?.going || editor.at) return;
+  const strokes = board.selection;
+  const payload = JSON.stringify(strokes.map(pack));
+  const text = strokes.every((s) => s.kind === 'text') ? strokes.map(plain).join('\n') : CLIP_LABEL;
+  const span = document.createElement('span');
+  span.dataset.revisionBoards = encodeURIComponent(payload);
+  span.textContent = text;
+  copied = { payload, board: store.id, box: board.bounds(strokes) };
+  if (data) {
+    data.setData('text/plain', text);
+    data.setData('text/html', span.outerHTML);
+  } else if (navigator.clipboard?.write && window.ClipboardItem) {
+    // The on-screen Paste button also works if clipboard access is denied.
+    const item = new ClipboardItem({
+      'text/plain': new Blob([text], { type: 'text/plain' }),
+      'text/html': new Blob([span.outerHTML], { type: 'text/html' }),
+    });
+    navigator.clipboard.write([item]).catch(() => {});
+  }
+  refreshTools();
+}
+
+addEventListener('copy', (e) => {
+  if (!store || !board.marked.size || hold?.going || editor.at || e.defaultPrevented || editing(e) || !e.clipboardData) return;
+  e.preventDefault();
+  copySelection(e.clipboardData);
+});
+
+function pasteSelection(payload) {
+  if (!store || !payload) return;
+  if (stroke || rub || loop || hold?.going || editor.at) return toast('Finish editing, then paste again.');
+  let strokes;
+  try {
+    const items = JSON.parse(payload);
+    if (!Array.isArray(items) || !items.length) throw new Error();
+    strokes = items.map((d) => {
+      if (!Array.isArray(d) || !d.slice(0, 5).every(Number.isFinite) || d[4] > 1e6) throw new Error();
+      const s = unpack(newId(), d);
+      if (!s || !s.box.every(Number.isFinite)) throw new Error();
+      return s;
+    });
+  } catch {
+    return toast('Couldn’t paste that selection.');
+  }
+
+  // Leave a copy next to the original, or in the middle of the visible paper
+  // when pasting on another board or after scrolling away from the original.
+  board.halt();
+  fit = false;
+  let [x0, y0, x1, y1] = board.bounds(strokes);
+  if (board.kind === 'notebook') {
+    const f = Math.min(1, (PAGE.w - 24) / (x1 - x0), (PAGE.h - 24) / (y1 - y0));
+    if (f < 1) {
+      strokes = strokes.map((s) => scaled(s, f, x0, y0, s.id));
+      if (strokes.some((s) => s.w === 0)) return toast('Select a smaller area to fit on a page.');
+      [x0, y0, x1, y1] = board.bounds(strokes);
+    }
+  }
+  const [left, top, right, bottom] = board.imageBox(1, 1);
+  let x = (left + right) / 2, y = (top + bottom) / 2;
+  if (copied?.payload === payload && copied.board === store.id) {
+    const [a, b, c, d] = copied.box, offset = 24 / board.zoom;
+    const nx = (a + c) / 2 + offset, ny = (b + d) / 2 + offset;
+    const [px, py] = board.fromBoard(nx, ny);
+    if (px < innerWidth && px > 0 && py < innerHeight && py > board.head && board.onPaper([nx, ny])) {
+      x = nx;
+      y = ny;
+    }
+  }
+  const [dx, dy] = board.land(strokes, x - (x0 + x1) / 2, y - (y0 + y1) / 2);
+  const z = board.top;
+  const add = strokes.map((s, i) => ({ ...moved(s, dx, dy, s.id), z: z + i + 1 }));
+  copied = { payload, board: store.id, box: board.bounds(add) };
+  insert(add);
+}
+
+function insert(add) {
+  show(null);
+  pick('select');
+  board.change(add, []);
+  log(add, []);
+  select(add);
+  refreshHint();
+  look();
+}
 
 const imageType = (type) => /^image\/(png|jpeg|webp|gif|bmp|avif)$/i.test(type);
 
 addEventListener('paste', (e) => {
-  if (!store || e.defaultPrevented || e.target.closest?.('input, textarea, [contenteditable]')) return;
+  if (!store || e.defaultPrevented || editing(e)) return;
   const data = e.clipboardData;
   if (!data) return;
   const file = Array.from(data.files).find((f) => imageType(f.type))
     ?? Array.from(data.items).find((item) => item.kind === 'file' && imageType(item.type))?.getAsFile();
-  if (!file) return; // leave ordinary text pastes alone
-  e.preventDefault();
-  pasteImage(file);
+  const clip = data.getData('text/html').match(/data-revision-boards="([^"]+)"/);
+  if (clip) {
+    e.preventDefault();
+    try {
+      pasteSelection(decodeURIComponent(clip[1]));
+    } catch {
+      toast('Couldn’t paste that selection.');
+    }
+  } else if (file) {
+    e.preventDefault();
+    pasteImage(file);
+  } else if (copied && data.getData('text/plain') === CLIP_LABEL) {
+    // Some browsers strip custom HTML attributes.
+    e.preventDefault();
+    pasteSelection(copied.payload);
+  }
 });
 
 // A touch screen may have no keyboard to bring up Paste.
@@ -977,19 +1084,13 @@ async function pasteImage(file) {
   }
   if (store !== here) return;
   if (stroke || rub || loop || hold?.going || editor.at) return toast('Finish editing, then paste again.');
-  show(null);
-  pick('select');
   board.halt();
   fit = false;
 
   const box = board.imageBox(asset.image.naturalWidth, asset.image.naturalHeight);
   const q = Math.max(4, Math.round(16 * board.zoom));
   const picture = { id: newId(), kind: 'image', asset, box, q, z: board.top + 1, P: [] };
-  board.change([picture], []);
-  log([picture], []);
-  select([picture]);
-  refreshHint();
-  look();
+  insert([picture]);
 }
 
 /* ---------- keyboard ---------- */
@@ -1139,6 +1240,8 @@ function pick(tool) {
 }
 
 $('options').addEventListener('click', (e) => {
+  if (e.target.closest('[data-copy]')) return copySelection();
+  if (e.target.closest('[data-paste]')) return pasteSelection(copied?.payload);
   if (e.target.closest('[data-delete]') && !hold?.going) return remove(board.selection);
   const { size, hue, ink, whole, shape } = e.target.closest('button')?.dataset ?? {};
   if (size) prefs.size[sort()] = +size;
@@ -1189,9 +1292,12 @@ function refreshTools() {
       <button class="word" data-whole="no" ${press(!prefs.whole)}>Precise</button>`;
   }
   if (k === 'select') {
-    if (!board.marked.size) html = `<span>Circle or ${navigator.maxTouchPoints > 1 ? 'tap' : 'click'} something to move it</span>`;
-    else if (board.selection.some((s) => s.kind === 'image')) html = '<span>Drag the corner to resize</span><button class="word" data-delete>Delete</button>';
-    else html = '<span>Drag to move, or the corner to resize</span>';
+    const tap = navigator.maxTouchPoints > 1 ? 'tap' : 'click';
+    html = board.marked.size
+      ? '<span class="move-tip">Drag to move or resize</span><button class="word" data-copy>Copy</button>'
+      : `<span>Circle or ${tap} to select</span>`;
+    if (copied) html += '<button class="word" data-paste>Paste</button>';
+    if (board.marked.size) html += '<button class="word" data-delete>Delete</button>';
   }
   $('options').innerHTML = html;
   canvas.classList.toggle('rub', k === 'eraser');
@@ -1644,6 +1750,27 @@ const homeEvents = {
 
 $('leave').addEventListener('click', () => goHome());
 $('trash').addEventListener('click', () => goHome('trash'));
+$('backup').addEventListener('click', async () => {
+  const button = $('backup'), label = button.querySelector('span');
+  button.disabled = true;
+  label.textContent = 'Starting…';
+  try {
+    const { makeBackup } = await import('./backup.js');
+    const { data, count, missed } = await makeBackup(shelf, ask, board.surface, (n, total) => {
+      label.textContent = `${n} / ${total}`;
+    });
+    if (!data) return toast(missed ? 'Couldn’t back up your boards. Please try again.' : 'Your library is empty.');
+    const day = new Date().toLocaleDateString('sv');
+    download(`Revision boards ${day}${missed ? ' (incomplete)' : ''}.zip`, data);
+    if (missed) toast(`${missed} missing. See Backup errors.txt in the ZIP.`);
+    else toast(`Backup ready with ${count} ${count === 1 ? 'PDF' : 'PDFs'}.`);
+  } catch (e) {
+    toast(e instanceof RangeError ? 'This library is too large for one ZIP.' : 'Couldn’t back up. Check your connection and try again.');
+  } finally {
+    label.textContent = 'Back up';
+    button.disabled = false;
+  }
+});
 $('new').addEventListener('click', () => {
   const start = (kind, paper) => openBoard(newBoardId(), { kind, paper, ...(library.at && { folder: library.at }) });
   menu($('new'), [
@@ -1867,8 +1994,9 @@ function seen() {
   $('find').hidden = !board.strokes.length || board.inkInSight || !$('toast').hidden;
 }
 board.onview = () => {
-  $('leaf').textContent = `Page ${board.page + 1} of ${board.pages}`;
-  $('zoom').textContent = `${Math.round(board.zoom * 100)}%`;
+  const page = `Page ${board.page + 1} of ${board.pages}`, zoom = `${Math.round(board.zoom * 100)}%`;
+  if ($('leaf').textContent !== page) $('leaf').textContent = page;
+  if ($('zoom').textContent !== zoom) $('zoom').textContent = zoom;
   editor.place();
   if (hold?.going) carry();
   lasso.place();

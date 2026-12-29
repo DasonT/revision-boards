@@ -63,7 +63,7 @@ body {
 }
 /* Until app.js knows whether to show a board or the home page, show neither. */
 :root:not([data-at]) body,
-:is([data-at='home'], [data-at='login']) :is(#board, #hint, #rail, #tools, #find, #leaf) {
+:is([data-at='home'], [data-at='login']) :is(#board, .zooming, #hint, #rail, #tools, #find, #leaf) {
   visibility: hidden;
 }
 button {
@@ -88,6 +88,19 @@ button {
   display: block;
   cursor: crosshair;
   touch-action: none;
+}
+.zooming {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.zooming canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
 }
 #board.grab {
   cursor: grab;
@@ -1009,9 +1022,16 @@ button {
   background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
+#home > .rail > span {
+  margin-right: auto;
+}
 #trash {
-  margin-left: auto;
   margin-right: 18px;
+}
+#backup,
+#trash {
+  flex: none;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1020,11 +1040,29 @@ button {
   border-radius: 10px;
   font-size: 15px;
 }
+#backup svg,
 #trash svg {
   width: 19px;
 }
+#backup:hover,
 #trash:hover {
   background: var(--press);
+}
+#backup:disabled {
+  cursor: progress;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 450px) {
+  #home > .rail > span {
+    font-size: 15px;
+  }
+  #backup, #trash {
+    padding: 0 7px;
+    font-size: 14px;
+  }
+  #backup svg, #trash svg {
+    display: none;
+  }
 }
 #bin {
   grid-column: 1 / -1;
@@ -1381,6 +1419,11 @@ dialog input,
 
 /* ---------- narrow: phones, and an iPad held upright or sharing its screen ---------- */
 
+@media (max-width: 1050px) {
+  #options .move-tip {
+    display: none;
+  }
+}
 @media (max-width: 850px) {
   #saved {
     max-width: 112px;
@@ -1440,6 +1483,12 @@ dialog input,
   }
 }
 @media (max-width: 360px) {
+  #home > .rail {
+    padding: 0 12px;
+  }
+  #home > .rail > span {
+    font-size: 14px;
+  }
   #rail #zoom {
     display: none;
   }

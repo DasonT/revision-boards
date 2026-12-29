@@ -51,12 +51,21 @@ const OVER = 40; // how far past the edge of the paper ink may go; it is not sho
 export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 8;
 const HEAVY = 12000; // points; past this a zoom stretches the picture until you stop
+const CACHE = 8; // sheets
+const PREVIEW = 0.75; // 630 × 891 pixels per sheet while zooming
 const GLOW = 5; // px around what is selected
 
 export const ME = Symbol('me'); // as opposed to the others on a shared board
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const inOrder = (a, b) => a.z - b.z || (a.id < b.id ? -1 : 1);
+export const inOrder = (a, b) => a.z - b.z || (a.id < b.id ? -1 : 1);
+
+/** Includes the spare sheet after the last handwritten page. */
+export function pageCount(strokes) {
+  let foot = -1;
+  for (const { box } of strokes) foot = Math.max(foot, (box[1] + box[3]) / 2, box[3] - OVER);
+  return Math.max(0, Math.floor(foot / PAGE.step) + 1) + 1;
+}
 
 /** The first n points of a stroke, where n can fall between two of them. */
 function cut(s, n) {
@@ -107,9 +116,15 @@ export class Board {
   #painted = 0;
   #motion = 0;
   #settle = 0;
+  #desk = document.createElement('div');
+  #sheets = new Map(); // top of page -> strokes in drawing order, and a picture for zooming
 
   constructor(canvas) {
     this.canvas = canvas;
+    this.#desk.className = 'zooming';
+    this.#desk.hidden = true;
+    this.#desk.setAttribute('aria-hidden', 'true');
+    canvas.after(this.#desk);
     this.screen = canvas.getContext('2d', { alpha: false });
   }
 
@@ -224,11 +239,9 @@ export class Board {
   }
 
   /** There is a blank page after the last one with something on it. */
-  #leaf() {
+  #leaf(added = this.strokes) {
     if (this.kind !== 'notebook') return;
-    let foot = -1;
-    for (const { box } of this.strokes) foot = Math.max(foot, (box[1] + box[3]) / 2, box[3] - OVER);
-    const pages = Math.max(0, Math.floor(foot / PAGE.step) + 1) + 1;
+    const pages = added === this.strokes ? pageCount(added) : Math.max(this.pages, pageCount(added));
     if (pages === this.pages) return;
     this.pages = pages;
     this.#tether();
@@ -248,12 +261,49 @@ export class Board {
   /** The pages in this part of the board, as [x, y, w, h]. */
   #pagesIn(y0, y1) {
     const out = [];
-    for (let i = Math.max(0, Math.floor(y0 / PAGE.step)); i < this.pages && i * PAGE.step < y1; i++) out.push([0, i * PAGE.step, PAGE.w, PAGE.h]);
+    for (let i = Math.max(0, Math.floor(y0 / PAGE.step)); i < this.pages && i * PAGE.step < y1; i++) {
+      const top = i * PAGE.step;
+      if (top + PAGE.h >= y0) out.push([0, top, PAGE.w, PAGE.h]);
+    }
     return out;
   }
 
+  // Keep only nearby sheets. Index a page on first sight, so a pen update or
+  // pan need never walk the whole book, even for a stroke spanning two pages.
+  #page(top) {
+    let page = this.#sheets.get(top);
+    if (page) this.#sheets.delete(top);
+    else {
+      if (this.#sheets.size >= CACHE) this.#forget(this.#sheets.keys().next().value);
+      const ink = this.strokes.filter(({ box }) => box[3] > top && box[1] < top + PAGE.h);
+      page = { ink, picture: null };
+    }
+    this.#sheets.set(top, page);
+    return page;
+  }
+
+  #forget(top) {
+    const { picture } = this.#sheets.get(top);
+    if (picture) picture.width = 0; // give the canvas memory back on iPad
+    this.#sheets.delete(top);
+  }
+
+  #invalidate(box) {
+    for (const top of this.#sheets.keys()) {
+      if (!box || (box[3] > top && box[1] < top + PAGE.h)) this.#forget(top);
+    }
+  }
+
+  #near(y0, y1) {
+    if (this.kind !== 'notebook') return this.strokes;
+    const lists = this.#pagesIn(y0, y1).map(([, top]) => this.#page(top).ink);
+    if (lists.length < 2) return lists[0] ?? [];
+    // A stroke across a page break must be drawn only once, in the right order.
+    return [...new Set(lists.flat())].sort(inOrder);
+  }
+
   /** Until the context is restored, draw on the paper only. It must be aimed already. */
-  #trim(ctx, y0 = -Infinity, y1 = Infinity) {
+  #trim(ctx, y0 = this.#at.y / this.#at.k, y1 = (this.#at.y + this.h) / this.#at.k) {
     ctx.save();
     if (this.kind !== 'notebook') return;
     ctx.beginPath();
@@ -279,11 +329,11 @@ export class Board {
     this.onview();
   }
 
-  zoomAt(px, py, factor) {
+  zoomAt(px, py, factor, dx = 0, dy = 0) {
     const k = Math.min(MAX_ZOOM * this.dpr, Math.max(MIN_ZOOM * this.dpr, this.k * factor));
     const f = k / this.k;
-    this.x = (this.x + px * this.dpr) * f - px * this.dpr;
-    this.y = (this.y + py * this.dpr) * f - py * this.dpr;
+    this.x = (this.x + (px + dx) * this.dpr) * f - px * this.dpr;
+    this.y = (this.y + (py + dy) * this.dpr) * f - py * this.dpr;
     this.k = k;
     this.#tether();
     this.draw();
@@ -379,6 +429,7 @@ export class Board {
       this.strokes = this.strokes.filter((s) => {
         if (!gone.has(s.id)) return true;
         this.byId.delete(s.id);
+        this.#invalidate(s.box);
         this.#points -= s.P.length / 3;
         this.#dirty.push(this.#room([s]));
         this.ghost(s.id, null);
@@ -398,10 +449,12 @@ export class Board {
       if (last && inOrder(last, s) > 0) sort = true;
       this.strokes.push(s);
       this.byId.set(s.id, s);
+      this.#invalidate(s.box);
       if (s.kind === 'image' && !s.asset.image) {
         loadImage(s.asset).then(() => {
           if (this.byId.get(s.id) !== s) return;
           for (const g of this.held.values()) if (g.strokes.includes(s)) g.picture = null;
+          this.#invalidate(s.box);
           this.#dirty.push(s.box);
           this.draw();
         }).catch(() => {}); // a damaged picture must not stop the rest of a shared board
@@ -411,7 +464,7 @@ export class Board {
       else this.#dirty.push(s.box);
     }
     if (sort) this.strokes.sort(inOrder);
-    this.#leaf();
+    this.#leaf(gone.size ? this.strokes : add);
     this.draw();
     if (unmarked) this.onmark();
   }
@@ -569,12 +622,13 @@ export class Board {
     this.live = null;
     this.strokes.push(stroke);
     this.byId.set(stroke.id, stroke);
+    this.#invalidate(stroke.box);
     this.#points += stroke.P.length / 3;
     const at = this.#at;
     if (this.#stale || at.k !== this.k || this.strokes.at(-2)?.z > stroke.z) {
       this.strokes.sort(inOrder);
       this.refresh();
-      this.#leaf();
+      this.#leaf([stroke]);
       return;
     }
     const { ctx } = this.#base;
@@ -586,7 +640,7 @@ export class Board {
     this.#liveBox = null;
     this.#show(box);
     if (this.held.size) this.draw(); // it may have been drawn over
-    this.#leaf();
+    this.#leaf([stroke]);
   }
 
   /** Forget the live stroke. */
@@ -607,6 +661,7 @@ export class Board {
 
   /** Repaint everything from scratch on the next frame. */
   refresh() {
+    this.#invalidate();
     this.#stale = true;
     this.draw();
   }
@@ -619,14 +674,30 @@ export class Board {
     if (this.others.size && this.#grow(this.#painted)) this.draw();
     if (this.held.size && this.#approach(this.#painted)) this.draw();
     const at = this.#at, k = this.k, x = Math.round(this.x), y = Math.round(this.y);
+    const moved = x !== at.x || y !== at.y;
+    const book = this.kind === 'notebook';
+    // A pinch can reveal several more sheets in a single frame. The old
+    // viewport alone has no pixels for any of that newly exposed paper.
+    const moving = k !== at.k || (moved && (this.#settle || this.zoom <= 1));
+    if (book && moving && !this.#stale && !this.live && !this.hidden && !this.held.size && !this.others.size &&
+        this.h <= (CACHE - 1) * PAGE.step * k) {
+      return this.#preview(k, x, y);
+    }
     let all = true;
     if (this.#stale) this.#repaint(k, x, y);
     else if (k !== at.k) {
       const f = k / at.k;
-      if (this.live || this.#points < HEAVY || f < 0.6 || f > 2) this.#repaint(k, x, y);
+      if (book || this.live || this.#points < HEAVY || f < 0.6 || f > 2) this.#repaint(k, x, y);
       else return this.#stretch(f, x, y);
-    } else if (x !== at.x || y !== at.y) this.#slide(x, y);
-    else all = false;
+    } else if (moved) this.#slide(x, y);
+    else all = !!this.#settle; // back at the original scale: restore the whole sharp picture
+    clearTimeout(this.#settle);
+    this.#settle = 0;
+
+    if (!this.#desk.hidden) {
+      this.#desk.hidden = true;
+      this.#desk.replaceChildren();
+    }
 
     let patches = this.#dirty.map((b) => this.#toScreen(b)).filter(Boolean);
     this.#dirty = [];
@@ -647,11 +718,21 @@ export class Board {
   };
 
   #repaint(k, x, y) {
-    clearTimeout(this.#settle);
     this.#at = { k, x, y };
     this.#stale = false;
     this.#dirty = [];
     this.#paint(this.#base.ctx, 0, 0, this.w, this.h);
+    if (this.kind === 'notebook' && this.strokes.length && window.requestIdleCallback) {
+      // Prepare the centre and its neighbours one at a time between gestures.
+      const at = this.#at, queue = [this.page, this.page - 1, this.page + 1];
+      const warm = () => {
+        if (at !== this.#at || this.#stale || this.#settle || this.live || this.#motion || this.#raf) return;
+        const page = queue.shift();
+        if (page >= 0 && page < this.pages) this.#picture(page * PAGE.step);
+        if (queue.length) requestIdleCallback(warm);
+      };
+      requestIdleCallback(warm);
+    }
   }
 
   /** Slide the finished picture along and paint only what came into view. */
@@ -669,6 +750,57 @@ export class Board {
     if (dy) this.#paint(next.ctx, 0, dy > 0 ? h - dy : 0, w, Math.abs(dy));
   }
 
+  #picture(top) {
+    const page = this.#page(top);
+    if (!page.picture) {
+      const { canvas, ctx } = layer();
+      canvas.width = PAGE.w * PREVIEW;
+      canvas.height = PAGE.h * PREVIEW;
+      this.#paint(ctx, 0, 0, canvas.width, canvas.height, { k: PREVIEW, x: 0, y: top * PREVIEW, dpr: 1, preview: true });
+      page.picture = canvas;
+    }
+    return page.picture;
+  }
+
+  /** During a pinch, reuse the sharp view if it covers the screen. Otherwise
+   *  each visible page needs painting only once at a fixed size, even when
+   *  zooming all the way out and in again. Eight pictures take at most 18 MB. */
+  #preview(k, x, y) {
+    const { w, h, dpr } = this, at = this.#at, f = k / at.k, desk = this.#desk;
+    const dx = at.x * f - x, dy = at.y * f - y;
+    const showing = new Set();
+    // Transform existing layers on the compositor. Copying the entire screen
+    // between high-DPI canvases on every pinch event quickly falls behind.
+    const place = (canvas, x, y, size) => {
+      showing.add(canvas);
+      if (!canvas.parentNode) desk.append(canvas);
+      canvas.style.transform = `translate3d(${x / dpr}px,${y / dpr}px,0) scale(${size / dpr})`;
+    };
+    if (desk.hidden) {
+      desk.hidden = false;
+      desk.style.backgroundColor = SURFACES[this.surface].desk;
+    }
+    if (!this.#dirty.length && at.k >= PREVIEW && dx <= 0 && dy <= 0 && dx + w * f >= w && dy + h * f >= h) {
+      place(this.#base.canvas, dx, dy, f);
+    } else {
+      for (const [, top] of this.#pagesIn(y / k, (y + h) / k)) {
+        place(this.#picture(top), -x, top * k - y, k / PREVIEW);
+      }
+    }
+    for (const canvas of [...desk.children]) if (!showing.has(canvas)) canvas.remove();
+    this.#sharpen();
+  }
+
+  #sharpen() {
+    clearTimeout(this.#settle);
+    this.#settle = setTimeout(() => {
+      // A delayed frame may already have the next pinch waiting for it.
+      if (this.#raf) return this.#sharpen();
+      this.#stale = true;
+      this.draw();
+    }, 85);
+  }
+
   /** On a very full board, zoom the picture itself and sharpen it afterwards. */
   #stretch(f, x, y) {
     const { screen: s, w, h } = this, at = this.#at;
@@ -680,8 +812,7 @@ export class Board {
       g.box = this.#place(g, true);
       this.#lay(g);
     }
-    clearTimeout(this.#settle);
-    this.#settle = setTimeout(() => this.refresh(), 110);
+    this.#sharpen();
   }
 
   /** A small picture for the home page: what is written on this part of the board,
@@ -737,13 +868,14 @@ export class Board {
     this.#trim(ctx, (y + oy) / k, (y + h + oy) / k);
     const x0 = (x + ox) / k, y0 = (y + oy) / k, x1 = (x + w + ox) / k, y1 = (y + h + oy) / k;
     const screen = at === this.#at;
+    const ink = this.#near(y0, y1), rect = [x0, y0, x1, y1];
     const out = new Set(screen ? [this.hidden] : []);
     if (screen) {
       for (const [id, { over }] of this.others) for (const o of [id, ...over]) out.add(o);
       for (const { strokes } of this.held.values()) for (const s of strokes) out.add(s.id);
       // Under all the ink, so that it never covers what is next to it.
       const m = (GLOW * this.dpr) / k, near = [x0 - m, y0 - m, x1 + m, y1 + m];
-      const lit = this.marked.size ? this.strokes.filter((s) => this.marked.has(s.id) && meet(s.box, near) && !out.has(s.id)) : [];
+      const lit = this.marked.size ? ink.filter((s) => this.marked.has(s.id) && meet(s.box, near) && !out.has(s.id)) : [];
       for (const s of lit) this.#glow(ctx, s, m);
       // But not under highlighter, which would turn another colour.
       for (const s of lit) {
@@ -755,7 +887,19 @@ export class Board {
         ctx.restore();
       }
     }
-    for (const s of this.strokes) if (meet(s.box, [x0, y0, x1, y1]) && !out.has(s.id)) this.#ink(ctx, s);
+    for (const s of ink) {
+      if (!meet(s.box, rect) || out.has(s.id)) continue;
+      if (at.preview && s.kind === 'ball' && s.P.length > 3) {
+        // For a small preview, stroke the same centre line directly. Building
+        // thousands of fine outlines here would stall the first zoom out.
+        ctx.strokeStyle = SURFACES[this.surface].ink[s.color];
+        ctx.lineWidth = s.w;
+        ctx.lineCap = ctx.lineJoin = 'round';
+        ctx.beginPath();
+        spine(s.P, ctx);
+        ctx.stroke();
+      } else this.#ink(ctx, s);
+    }
     if (screen) {
       for (const { shown } of this.others.values()) if (shown) this.#ink(ctx, shown);
       if (this.live?.baked) {
