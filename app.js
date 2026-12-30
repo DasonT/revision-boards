@@ -1293,11 +1293,12 @@ function refreshTools() {
   }
   if (k === 'select') {
     const tap = navigator.maxTouchPoints > 1 ? 'tap' : 'click';
-    html = board.marked.size
-      ? '<span class="move-tip">Drag to move or resize</span><button class="word" data-copy>Copy</button>'
-      : `<span>Circle or ${tap} to select</span>`;
-    if (copied) html += '<button class="word" data-paste>Paste</button>';
-    if (board.marked.size) html += '<button class="word" data-delete>Delete</button>';
+    const action = (name, path) =>
+      `<button class="word action" data-${name.toLowerCase()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>${name}</button>`;
+    html = board.marked.size ? '<span class="move-tip">Drag to move or resize</span>' : `<span>Circle or ${tap} to select</span>`;
+    if (board.marked.size) html += action('Copy', 'M6 16H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1M10 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z');
+    if (copied) html += action('Paste', 'M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8 3h8v4H8zM8 12h8M8 16h6');
+    if (board.marked.size) html += action('Delete', 'M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6');
   }
   $('options').innerHTML = html;
   canvas.classList.toggle('rub', k === 'eraser');
