@@ -64,7 +64,8 @@ A **whiteboard** goes on in every direction. Both work on a phone too.
   so boards you haven't opened here can be included. These are PDF copies for reading.
 - PDF, with a notebook's pages as A4 pages and lines that stay sharp when you zoom in
 - On a whiteboard, pages turn at gaps in the writing, so working isn't cut in half
-- PNG image
+- **Copy this page as image** puts the full notebook page on the clipboard as a PNG.
+  **Copy as image** copies the entire whiteboard. Use **Export** to save a file instead.
 
 **Losing the connection**
 - Writing is kept on the device and sent when the connection is back

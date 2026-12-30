@@ -841,9 +841,8 @@ export class Board {
 
   /** Everything written, as one picture: three pixels per unit, or as many as
    *  fit in the largest picture every iPad can make. */
-  picture() {
-    // Of a notebook, the page on screen.
-    const top = this.page * PAGE.step, book = this.kind === 'notebook';
+  picture(page = this.page) {
+    const top = page * PAGE.step, book = this.kind === 'notebook';
     const [x0, y0, x1, y1] = book ? [0, top, PAGE.w, top + PAGE.h] : this.bounds(), edge = book ? 0 : 40;
     const w = x1 - x0 + 2 * edge, h = y1 - y0 + 2 * edge;
     const k = Math.min(3, Math.sqrt(4096 ** 2 / (w * h)), 16000 / Math.max(w, h));

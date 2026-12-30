@@ -5,14 +5,23 @@ import { loadImage } from './images.js';
 import { extent, shape, spine } from './ink.js';
 import { drawText } from './text.js';
 
-/** Everything on the board as a PNG. */
+/** The whole whiteboard or the current notebook page as a PNG. */
 export async function toImage(board) {
-  await Promise.all(board.strokes.filter((s) => s.kind === 'image').map((s) => loadImage(s.asset)));
-  const canvas = board.picture();
-  const blob = await new Promise((done) => canvas.toBlob(done));
-  canvas.width = canvas.height = 0; // Safari is slow to hand the memory back
-  if (!blob) throw new Error('The browser could not make the picture');
-  return blob;
+  // Keep the page chosen at the tap, even if the notebook scrolls while
+  // pictures are loading. Other pages don't need to be decoded.
+  const { page, strokes } = board, top = page * PAGE.step;
+  const needed = strokes.filter((s) => s.kind === 'image' &&
+    (board.kind !== 'notebook' || (s.box[1] < top + PAGE.h && s.box[3] > top)));
+  await Promise.all(needed.map((s) => loadImage(s.asset)));
+  if (board.strokes !== strokes) throw new Error('The board changed while making the picture');
+  const canvas = board.picture(page);
+  try {
+    const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+    if (!blob) throw new Error('The browser could not make the picture');
+    return blob;
+  } finally {
+    canvas.width = canvas.height = 0; // Safari is slow to hand the memory back
+  }
 }
 
 /* ---------- 1. Fitting an endless board onto pages ---------- */

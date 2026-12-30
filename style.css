@@ -647,6 +647,7 @@ button {
   transform: translateX(20px);
 }
 #paste,
+#copy-image,
 #image,
 #pdf,
 #clear {
