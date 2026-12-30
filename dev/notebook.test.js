@@ -4,6 +4,7 @@ import { makeStroke } from '../ink.js';
 
 globalThis.matchMedia = () => ({ matches: false });
 const { Board, PAGE, pageCount } = await import('../board.js');
+const { toImage } = await import('../export.js');
 const line = (page) => makeStroke({
   id: String(page), kind: 'ball', q: 16, w: 2, z: page, color: 0,
   P: [100, page * PAGE.step + 480, .5, 450, page * PAGE.step + 490, .5],
@@ -13,6 +14,30 @@ test('the last page stays blank and only writing on it grows the notebook', () =
   assert.equal(pageCount([]), 1);
   assert.equal(pageCount([line(20), line(3)]), 22);
   assert.equal(pageCount([{ box: [0, PAGE.h - 4, 10, PAGE.h + 20] }]), 2);
+});
+
+test('a PNG keeps the page chosen at the tap and ignores pictures on other pages', async () => {
+  const png = new Blob(['page two'], { type: 'image/png' });
+  const canvas = { width: 2520, height: 3564, toBlob: (done, type) => done(type === png.type ? png : null) };
+  const board = {
+    kind: 'notebook', page: 1,
+    strokes: [
+      { kind: 'image', box: [0, 100, 80, 200], get asset() { throw new Error('Unrelated page'); } },
+      { kind: 'image', box: [0, PAGE.step, 80, PAGE.step + 100], asset: { ready: Promise.resolve() } },
+    ],
+    picture(page) {
+      assert.equal(page, 1);
+      return canvas;
+    },
+  };
+  const image = toImage(board);
+  board.page = 2;
+  assert.equal(await image, png);
+  assert.equal(canvas.width, 0);
+
+  const previous = toImage(board);
+  board.strokes = []; // left the board while the image was being made
+  await assert.rejects(previous, /board changed/);
 });
 
 test('zoom reveals adjacent pages, reuses their ink, and drops stale previews after an edit', () => {

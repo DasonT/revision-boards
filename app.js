@@ -1333,7 +1333,7 @@ function refreshButtons() {
   $('undo').disabled = !past.length && !editor.at;
   $('redo').disabled = !future.length && !editor.future.length;
   $('clear').disabled = !board.strokes.length;
-  $('image').disabled = $('pdf').disabled = making || !board.strokes.length;
+  $('copy-image').disabled = $('image').disabled = $('pdf').disabled = making || !board.strokes.length;
 }
 
 const PANELS = { menu: 'open', sharing: 'invite' }; // and the button for each
@@ -1547,6 +1547,7 @@ function become(kind) {
   const book = kind === 'notebook';
   $('leaf').hidden = !book;
   $('clear').textContent = book ? 'Clear every page' : 'Clear the board';
+  $('copy-image').textContent = book ? 'Copy this page as image' : 'Copy as image';
   $('image').textContent = book ? 'Export this page as image' : 'Export as image';
   $('name').placeholder = book ? 'Name this notebook' : 'Name this board';
   $('sharing').querySelector('h2').textContent = book ? 'Share this notebook' : 'Share this board';
@@ -1894,6 +1895,38 @@ function deliver() {
 /* ---------- export ---------- */
 
 let making = false; // a file is being made
+
+$('copy-image').addEventListener('click', async () => {
+  const here = store, button = $('copy-image'), label = button.textContent;
+  const offerDownload = (message) => {
+    show(null);
+    toast(message, 'Export image', () => {
+      hideToast();
+      if (store === here) $('image').click();
+    });
+  };
+  if (!navigator.clipboard?.write || !window.ClipboardItem || ClipboardItem.supports?.('image/png') === false) {
+    return offerDownload('This browser can’t copy images.');
+  }
+  making = true;
+  refreshButtons();
+  button.textContent = 'Copying image…';
+  try {
+    // Start the write during the tap. Safari can lose clipboard access if
+    // we wait for the PNG to finish encoding first.
+    const item = new ClipboardItem({ 'image/png': toImage(board) });
+    await navigator.clipboard.write([item]);
+    if (store !== here) return;
+    show(null);
+    toast('Image copied to clipboard.');
+  } catch (e) {
+    if (store === here) offerDownload(e.name === 'NotAllowedError' ? 'Clipboard access was blocked.' : 'Couldn’t copy the image.');
+  } finally {
+    if (store === here) button.textContent = label;
+    making = false;
+    refreshButtons();
+  }
+});
 
 function offerExport() {
   const files = browserFiles;
