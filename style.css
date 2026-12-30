@@ -646,6 +646,7 @@ button {
 #finger[aria-checked='true'] i::after {
   transform: translateX(20px);
 }
+#view-pages,
 #paste,
 #copy-image,
 #image,
@@ -1352,20 +1353,213 @@ dialog input,
   color: var(--danger);
 }
 
-/* Which page of a notebook this is. */
+/* Notebook overview */
 #leaf {
   position: absolute;
   z-index: 2;
   right: 14px;
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  padding: 5px 12px;
-  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  height: 42px;
+  border-radius: 22px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   background: var(--panel);
   border: 1px solid var(--panel-line);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.09);
+}
+#pages svg, #leaf svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#leaf svg {
+  width: 17px;
+  color: var(--accent);
+}
+#pages {
+  width: min(940px, 95vw);
+  height: min(820px, 90dvh);
+  padding: 0;
+  overflow: hidden;
+}
+#pages[open] {
+  display: flex;
+  flex-direction: column;
+}
+#pages header, #page-guide, .sheet-info {
+  display: flex;
+  align-items: center;
+}
+#pages header {
+  padding: 12px 20px;
+  gap: 4px;
+  border-bottom: 1px solid var(--panel-line);
+}
+#pages h2 {
+  font-size: 22px;
+  margin: 0 auto 0 0;
+}
+#pages-total {
+  color: var(--quiet);
+  font-size: 15px;
+  font-weight: 500;
+}
+#pages header button, .sheet-info button, #page-guide button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  min-width: 42px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-weight: 650;
+  gap: 6px;
+  color: var(--accent);
+}
+#pages button:disabled {
+  opacity: .32;
+  cursor: default;
+}
+#pages #pages-done, #delete-page button[value='delete'] {
+  background: var(--accent);
+  color: var(--board);
+  padding: 0 18px;
+}
+#delete-page button[value='delete'] {
+  background: var(--danger);
+}
+#page-guide {
+  padding: 0 22px;
+  justify-content: space-between;
+  min-height: 44px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+#page-guide button {
+  font-size: 14px;
+}
+#page-list {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  align-content: start;
+  gap: 18px 24px;
+  padding: 12px 24px 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#page-list .page-tile {
+  position: relative;
+}
+.page-paper {
+  display: block;
+  background: var(--board);
+  width: 100%;
+  aspect-ratio: 840 / 1188;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: 0 1px 5px rgb(0 0 0 / .16), 0 0 0 1px var(--panel-line);
+  touch-action: pan-y;
+}
+.page-paper img {
+  display: block;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
+}
+.page-tile.current .page-paper, .page-tile.target .page-paper, .page-paper:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.sheet-info {
+  margin-top: 4px;
+  justify-content: space-between;
+  color: var(--quiet);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-info .grip {
+  cursor: grab;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-left: -8px;
+  touch-action: none;
+}
+#pages .sheet-info button {
+  margin-right: -8px;
+  color: inherit;
+}
+#pages .sheet-info svg {
+  fill: currentColor;
+  stroke: none;
+}
+.page-tile.current .sheet-info, .page-tile.target .sheet-info {
+  color: var(--accent);
+}
+.page-tile.dragging {
+  opacity: .3;
+}
+#pages .floating {
+  position: fixed;
+  pointer-events: none;
+  opacity: .94;
+  z-index: 1;
+  transform: rotate(-3deg) scale(.92);
+  box-shadow: 0 10px 26px rgb(0 0 0 / .25);
+}
+#page-actions {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 240px;
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  border: 1px solid var(--panel-line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / .23);
+  touch-action: pan-y;
+}
+#page-actions button {
+  display: block;
+  width: 100%;
+  padding: 0 14px;
+  min-height: 44px;
+  font-size: 15px;
+  text-align: left;
+  border-radius: 10px;
+  touch-action: pan-y;
+}
+#page-actions [data-action="delete"] {
+  color: var(--danger);
+  font-weight: 650;
+}
+#page-actions button:not(:disabled):hover, #pages header button:not(:disabled):not(#pages-done):hover,
+#pages .sheet-info button:hover {
+  background: var(--press);
+}
+@media (max-width: 540px) {
+  #pages header { padding: 8px; gap: 0; }
+  #pages h2 { font-size: 18px; margin-left: 6px; }
+  #pages #pages-done { padding: 0 12px; }
+  #add-page span { display: none; }
+  #page-list { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 16px; gap: 12px 18px; }
+  #page-guide { font-size: 13px; padding: 6px 14px; }
 }
 #invite {
   position: relative;

@@ -3,6 +3,7 @@
 import { inOrder, pageCount } from './board.js';
 import { toPdf } from './export.js';
 import { unpack } from './ink.js';
+import { ORDER_ID, PageOrder } from './notebook.js';
 import { Zip } from './zip.js';
 
 // Windows, macOS and Linux all need to be able to unpack these. A slash in a
@@ -69,13 +70,17 @@ async function pdf(b, shelf, ask, surface) {
     if (b.local || u) d ? ink.set(id, d) : ink.delete(id);
   }
   if (b.local && b.n !== ink.size) throw new Error('Incomplete local board');
+  const order = PageOrder.read(b.kind === 'notebook' && ink.get(ORDER_ID));
+  if (!order) throw new Error('Unreadable page order');
+  ink.delete(ORDER_ID);
   const strokes = [];
   for (const [id, d] of ink) {
     const s = unpack(id, d);
     if (!s) throw new Error('Unreadable stroke');
-    strokes.push(s);
+    const visible = order.display(s);
+    if (visible) strokes.push(visible);
   }
-  return toPdf({ strokes: strokes.sort(inOrder), kind: b.kind, pages: pageCount(strokes), paper: b.unsaid?.paper ?? paper ?? 'plain', surface });
+  return toPdf({ strokes: strokes.sort(inOrder), kind: b.kind, pages: Math.max(pageCount(strokes), order.slots.length + 1), paper: b.unsaid?.paper ?? paper ?? 'plain', surface });
 }
 
 export async function makeBackup(shelf, ask, surface, progress) {

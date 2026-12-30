@@ -28,6 +28,13 @@ Someone who is taken off a board loses it straight away.
 A **notebook** is A4 pages that scroll down, with a blank one always waiting at the end.
 A **whiteboard** goes on in every direction. Both work on a phone too.
 
+In a notebook, tap the **page counter** at the bottom right or choose **View pages**.
+Tap a thumbnail to jump to a page. Drag a thumbnail with a mouse or use its dotted
+handle on a touchscreen. Open **•••** to insert a blank page before or after, duplicate,
+move or delete a page. For a direct swap, choose **Swap with another page** and tap
+the second thumbnail. Page edits support undo and redo. Blank pages added here are
+included in PDFs and backups. The automatic spare is left out.
+
 | Notebook | On a phone | Whiteboard, in black |
 |---|---|---|
 | <img src="docs/notebook.jpg" alt="A lined notebook page about convergence" width="400"> | <img src="docs/phone.jpg" alt="The same notebook on a phone" width="170"> | <img src="docs/black.jpg" alt="Sine and cosine on a black board" width="320"> |

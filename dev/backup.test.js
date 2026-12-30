@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { crc32 } from 'node:zlib';
 import { makeStroke, pack } from '../ink.js';
+import { ORDER_ID, PAGE, PageOrder } from '../notebook.js';
 
 globalThis.matchMedia = () => ({ matches: false });
 const { makeBackup, paths } = await import('../backup.js');
@@ -71,6 +72,22 @@ test('backup reads the whole book, preserves blank pages and includes pending ed
   assert.deepEqual([...files.keys()], ['Analysis/', 'Analysis/Week ε/', 'Empty/', 'Analysis/Week ε/Limits.pdf', 'Analysis/Local.pdf']);
   assert.match(files.get('Analysis/Week ε/Limits.pdf'), /Type\/Pages\/Count 3\b/);
   assert.match(files.get('Analysis/Local.pdf'), /Type\/Pages\/Count 1\b/);
+});
+
+test('a backup honours reordered sheets and trailing blanks, including an offline change', async () => {
+  const order = new PageOrder([8, 0, 2, 1], 9);
+  const shelf = {
+    list: () => [{ ...board, online: true }],
+    about: () => ({ waiting: true }),
+    ink: async () => [{ id: ORDER_ID, u: 1, d: order.pack() }],
+  };
+  const ask = async (call) => call === 'board_mine' ? { boards: [board], folders } : {
+    made: 86, now: 2, v: 2, n: 2,
+    s: [['a', 1, line(8 * PAGE.step + 120)], [ORDER_ID, 2, new PageOrder([0, 8], 9).pack()]],
+  };
+  const { data, missed } = await makeBackup(shelf, ask, 'white', () => {});
+  assert.equal(missed, 0);
+  assert.match((await contents(data)).get('Analysis/Week ε/Limits.pdf'), /Type\/Pages\/Count 4\b/);
 });
 
 test('a broken or inaccessible document cannot silently turn into a blank PDF', async () => {
