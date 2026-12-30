@@ -9,6 +9,7 @@
 
 import { loadImage } from './images.js';
 import { extent, makeStroke, shape, spine } from './ink.js';
+import { PAGE, PageOrder } from './notebook.js';
 import { drawText } from './text.js';
 
 export const SURFACES = {
@@ -42,9 +43,7 @@ export const SURFACES = {
 
 export const PITCH = { squared: 28, dotted: 28, lined: 36 };
 
-// A page of a notebook, in the shape of A4. From one to the next is a whole number of
-// squares and of lines, so the ruling is in step on all of them.
-export const PAGE = { w: 840, h: 1188, step: 1260 };
+export { PAGE };
 const AROUND = 16; // px between a page and the sides of the screen
 const OVER = 40; // how far past the edge of the paper ink may go; it is not shown there
 
@@ -93,6 +92,7 @@ export class Board {
   held = new Map(); // strokes on the move: who by -> { strokes, x, y, to, last, until, picture, spot, box }
   paper = 'squared';
   kind = 'board'; // or 'notebook'
+  order = new PageOrder();
   pages = 1; // of a notebook; the last is always blank
   head = 0; // px at the top of the screen that the rail and the pens cover
   surface = 'white';
@@ -241,10 +241,31 @@ export class Board {
   /** There is a blank page after the last one with something on it. */
   #leaf(added = this.strokes) {
     if (this.kind !== 'notebook') return;
-    const pages = added === this.strokes ? pageCount(added) : Math.max(this.pages, pageCount(added));
+    const pages = Math.max(this.order.slots.length + 1, pageCount(added), added === this.strokes ? 1 : this.pages);
     if (pages === this.pages) return;
     this.pages = pages;
     this.#tether();
+    this.refresh();
+    this.onview();
+  }
+
+  /** The automatic spare at the end is available for writing, but doesn't
+   *  appear as an extra blank sheet in the overview or the PDF. */
+  get sheetCount() {
+    return Math.max(1, this.pages - 1);
+  }
+
+  arrange(order, restored = []) {
+    const gone = [], add = [...restored];
+    for (const s of this.strokes) {
+      const next = order.display(s, this.order);
+      if (next === s) continue;
+      gone.push(s);
+      if (next) add.push(next);
+    }
+    this.order = order;
+    this.change(add, gone);
+    this.#leaf(); // even removing a blank sheet can make the book shorter
     this.refresh();
     this.onview();
   }
@@ -611,6 +632,7 @@ export class Board {
     this.hidden = null;
     this.live = null;
     this.#points = 0;
+    this.order = new PageOrder();
     this.pages = 1;
     this.refresh();
     this.onmark();
@@ -831,12 +853,22 @@ export class Board {
     return this.#shot(w, h, { k, x: Math.round(((x0 + x1) * k - w) / 2), y: Math.round(((y0 + y1) * k - h) / 2), dpr: 1.5 });
   }
 
+  /** A whole sheet, without the selection frame or any live pen stroke. */
+  async thumbnail(i) {
+    const top = i * PAGE.step;
+    const images = this.#page(top).ink.filter((s) => s.kind === 'image' && !s.asset.image);
+    if (images.length) await Promise.allSettled(images.map((s) => loadImage(s.asset)));
+    return this.#shot(PAGE.w / 3, PAGE.h / 3, { k: 1 / 3, x: 0, y: top / 3, dpr: 1, preview: true });
+  }
+
   #shot(w, h, at) {
     const { canvas, ctx } = layer();
     canvas.width = w;
     canvas.height = h;
     this.#paint(ctx, 0, 0, w, h, at);
-    return canvas.toDataURL('image/jpeg', 0.8);
+    const src = canvas.toDataURL('image/jpeg', 0.8);
+    canvas.width = 0;
+    return src;
   }
 
   /** Everything written, as one picture: three pixels per unit, or as many as

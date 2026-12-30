@@ -8,6 +8,7 @@
 
 import { ask, pass } from './account.js';
 import { cloud } from './cloud.js';
+import { ORDER_ID } from './notebook.js';
 import { newId } from './shelf.js';
 
 const ALONE = 2000; // ms between saves while nobody else is here
@@ -118,11 +119,15 @@ export class Live {
     return this.#ink.has(id);
   }
 
+  get canArrange() {
+    return this.#opened && this.#whole && !this.#list && !this.#lost;
+  }
+
   /** Strokes were added (as [id, packed]) or removed (as ids). `shown`: the others
    *  have watched it happen. */
   change(added, removed, shown) {
     const gone = removed.filter((id) => this.#ink.delete(id)), dropped = [];
-    const swap = added.length === 1 && removed.length === 1, was = swap ? this.#chain(...removed) : [];
+    const swap = added.length === 1 && added[0][0] !== ORDER_ID && removed.length === 1, was = swap ? this.#chain(...removed) : [];
     const watched = swap && this.#watched.has(removed[0]);
     // Side by side, so that when many are moved and it takes more than one save, none
     // of those takes strokes away without bringing them back.
@@ -210,7 +215,7 @@ export class Live {
     const cost = this.#cost();
     if (this.#here < 2 || cost > 30 || !this.#line?.ready) return false;
     if (typeof d === 'function') d = d();
-    if (d[0] === 3) return false; // pictures arrive with the save, never as a live pen stroke
+    if (id === ORDER_ID || d[0] === 3) return false; // pictures arrive with the save, never as a live pen stroke
     this.#line.send('ink', { id, d, was: was.filter((w) => w !== id), by: this.#me });
     for (const w of was) this.#watched.delete(w); // they are looking at this one now
     this.#shown = { id, next: performance.now() + Math.max(GLIMPSE, 17 * cost, d[5].length / 20) };
@@ -567,11 +572,14 @@ export class Live {
     const added = [], removed = [];
     for (const [id, d] of news) {
       const here = this.#ink.has(id);
+      // Unlike ink, the order is updated in place. A pending local order
+      // must survive the acknowledgement of an earlier drag.
+      if (id === ORDER_ID && this.#unsent.has(id)) continue;
       if (this.#unsent.has(id)) {
         if (here !== !!d && (!here || this.#gone.has(id))) continue;
         this.#unsent.delete(id);
       }
-      if (d && !here) {
+      if (d && (!here || (id === ORDER_ID && this.#ink.get(id)[5] !== d[5]))) {
         this.#ink.set(id, d);
         this.#gone.delete(id);
         added.push([id, d]);

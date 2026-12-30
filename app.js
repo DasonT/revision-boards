@@ -9,6 +9,8 @@ import { readImage } from './images.js';
 import { EVEN, Trace, carve, caught, figure, makeStroke, moved, pack, scaled, touched, unpack } from './ink.js';
 import { Library, called, menu } from './library.js';
 import { Live } from './live.js';
+import { ORDER_ID, PageOrder, sheetOf } from './notebook.js';
+import { pageBrowser } from './pages.js';
 import { Lasso } from './select.js';
 import { Shelf, isBoardId, isCode, newBoardId, newId } from './shelf.js';
 import { baseline, letterAt, lineHeight, makeText, plain } from './text.js';
@@ -76,11 +78,36 @@ const movers = new Map(); // people who are moving something: who -> when to giv
 
 const on = {
   strokes(added, removed) {
+    const book = board.kind === 'notebook';
+    const row = book && added.findLast(([id]) => id === ORDER_ID);
+    const order = book && (row || removed.includes(ORDER_ID)) && PageOrder.read(row?.[1]);
+    let follow;
+    if (order && order.pack()[5] !== board.order.pack()[5]) {
+      finishPage();
+      // Local undo entries use the previous page coordinates. Do not replay
+      // them over a different order received from another device.
+      past.length = future.length = 0;
+      if (!opening) {
+        const i = board.page, j = order.index(board.order.slot(i)) ?? i;
+        follow = board.view;
+        follow.y += (j - i) * PAGE.step;
+      }
+      board.arrange(order);
+    }
     const gone = removed.map((id) => board.byId.get(id)).filter(Boolean);
-    board.change(added.map(([id, d]) => unpack(id, d)).filter(Boolean), gone);
-    if (fit && board.strokes.length) board.view = board.overview();
+    const ink = [];
+    for (const [id, d] of added) {
+      if (id === ORDER_ID) continue;
+      const s = board.order.display(unpack(id, d));
+      if (s) ink.push(s);
+    }
+    board.change(ink, gone);
+    // The first view was clamped to one sheet until we knew the page count.
+    if (book && opening && prefs.view) board.view = prefs.view;
+    else if (follow) board.view = follow;
+    else if (fit && board.strokes.length) board.view = board.overview();
     if (added.length && $('toast').textContent.includes('cleared')) hideToast(); // it is back
-    if (gone.length > 4 && !board.strokes.length) {
+    if (!order && gone.length > 4 && !board.strokes.length) {
       toast('Someone cleared this board.', 'Put it back', () => {
         board.change(gone, []);
         log(gone, []);
@@ -90,6 +117,8 @@ const on = {
     refreshButtons();
     refreshHint();
     look();
+    if (order) pages.draw();
+    else pages.refresh(ink, gone);
   },
   settings(value) {
     if (value.paper) prefs.paper = value.paper;
@@ -116,7 +145,7 @@ const on = {
   writing(id, d, insteadOf) {
     clearTimeout(ghosts.get(id));
     ghosts.delete(id);
-    const so = d && unpack(id, d);
+    const so = d && board.order.display(unpack(id, d));
     if (insteadOf) unselect(insteadOf);
     board.ghost(id, so, undefined, insteadOf);
     if (so) ghosts.set(id, setTimeout(() => on.writing(id, null), 8000));
@@ -156,10 +185,14 @@ function log(add, del, saved) {
   else save(add, del);
 }
 
+// Only persisted and live ink uses storage coordinates. Clipboard contents
+// and undo entries stay in the visible layout.
+const packed = (s) => pack(board.order.store(s));
+
 /** `shown`: the others can see this already. */
 function save(add, del, shown) {
   altered = true;
-  store.change(add.map((s) => [s.id, pack(s)]), del.map((s) => s.id), shown);
+  store.change(add.map((s) => [s.id, packed(s)]), del.map((s) => s.id), shown);
   refreshButtons();
 }
 
@@ -176,6 +209,7 @@ function step(from, to) {
   for (let done = false; !done && from.length; ) {
     const was = from.pop();
     to.push(was);
+    if (was.pages) return applyPages(was, from === past);
     let [add, del] = from === past ? [was.del, was.add] : [was.add, was.del];
     // If each took the place of another, because it was moved or reworded, and someone
     // has changed it again since, it is theirs now. Bringing it back would make two.
@@ -194,6 +228,7 @@ function step(from, to) {
   refreshHint();
   hideToast();
   look();
+  pages.draw();
 }
 const undo = () => retype(editor.past, editor.future) || step(past, future);
 const redo = () => retype(editor.future, editor.past) || step(future, past);
@@ -203,6 +238,72 @@ function retype(from, to) {
   if (editor.step(from, to)) refreshWords();
   else stopTyping();
   return !!editor.at;
+}
+
+/* ---------- notebook pages ---------- */
+
+const pages = pageBrowser(board, { edit: editPages, jump: goToPage, undo, redo });
+
+function finishPage() {
+  board.halt();
+  stopTyping();
+  if (stroke || rub) finish();
+  if (hold) letGo();
+  if (loop) endLoop();
+  select([]);
+}
+
+function goToPage(i) {
+  fit = false;
+  board.halt();
+  board.view = board.pageView(Math.max(0, Math.min(board.sheetCount - 1, i)));
+  look();
+}
+
+$('leaf').onclick = $('view-pages').onclick = () => {
+  if (board.kind !== 'notebook') return;
+  show(null);
+  if (!store?.canArrange) return toast('Wait for this notebook to finish loading.');
+  finishPage();
+  hideToast();
+  pages.open();
+};
+
+function editPages(action, i, to) {
+  if (!store?.canArrange) return pages.message('Wait for this notebook to finish loading.');
+  const count = board.sheetCount, before = board.order;
+  const copy = action === 'duplicate', remove = action === 'delete';
+  const position = copy ? i + 1 : i;
+  let after;
+  try {
+    after = before.edit(count, copy ? 'insert' : action, position, to);
+  } catch (e) {
+    if (e instanceof RangeError) return pages.message('This notebook is full.');
+    throw e;
+  }
+  const ink = copy || remove ? board.strokes.filter((s) => sheetOf(s) === i) : [];
+  const added = copy ? ink.map((s, j) => ({ ...moved(s, 0, PAGE.step, newId()), z: board.top + j + 1 })) : [];
+  const target = remove ? Math.max(0, Math.min(i, count - 2)) : to ?? position;
+  const was = { pages: true, before, after, previous: board.page, target, added, removed: remove ? ink : [] };
+  past.push(was);
+  if (past.length > 300) past.shift();
+  future.length = 0;
+  applyPages(was);
+}
+
+function applyPages(was, back = false) {
+  const order = back ? was.before : was.after, target = back ? was.previous : was.target;
+  const add = back ? was.removed : was.added, del = back ? was.added : was.removed;
+  select([]);
+  if (del.length) board.change([], del);
+  board.arrange(order, add);
+  altered = true;
+  store.change([[ORDER_ID, order.pack()], ...add.map((s) => [s.id, packed(s)])], del.map((s) => s.id), true);
+  goToPage(target);
+  refreshButtons();
+  refreshHint();
+  hideToast();
+  pages.draw(target);
 }
 
 /* ---------- drawing and rubbing out ---------- */
@@ -265,7 +366,7 @@ function follow(e) {
     stroke.to = board.within(board.toBoard(e.clientX, e.clientY));
     stroke.even = e.shiftKey;
     board.draw(true);
-    if (!stroke.finger || performance.now() - stroke.t > 300) store.writing?.(stroke.id, () => pack(made(outlined())));
+    if (!stroke.finger || performance.now() - stroke.t > 300) store.writing?.(stroke.id, () => packed(made(outlined())));
   } else if (stroke) {
     for (const q of readings(e)) sample(q, e.pointerType);
     // Where the pen should be by the time this is on screen. Only one frame
@@ -281,7 +382,7 @@ function follow(e) {
     }
     board.draw(true);
     // A finger may yet turn out to be the first of two.
-    if (!stroke.finger || performance.now() - stroke.t > 300) store.writing?.(stroke.id, () => pack(made(onBoard(stroke.trace.soFar()))));
+    if (!stroke.finger || performance.now() - stroke.t > 300) store.writing?.(stroke.id, () => packed(made(onBoard(stroke.trace.soFar()))));
   } else {
     for (const q of readings(e)) rubTo(board.toBoard(q.clientX, q.clientY));
     moveRing(e);
@@ -426,7 +527,7 @@ function stopTyping() {
 /** On a shared board, others see the words as they are typed. */
 function tell() {
   if (!editor.at || editor.empty || (!untold && performance.now() - told < 5000)) return;
-  if (!store.writing?.(editor.at.id, () => pack(editor.read()), changing?.id)) return;
+  if (!store.writing?.(editor.at.id, () => packed(editor.read()), changing?.id)) return;
   untold = false;
   told = performance.now();
 }
@@ -923,7 +1024,7 @@ for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
     (e) => {
       e.preventDefault();
       if (type === 'gesturestart') pinch = 1;
-      if (type !== 'gesturechange' || fingers.size || stroke || rub || loop) return;
+      if ($('pages').open || type !== 'gesturechange' || fingers.size || stroke || rub || loop) return;
       board.zoomAt(e.clientX, e.clientY, e.scale / pinch);
       pinch = e.scale;
     },
@@ -1029,7 +1130,7 @@ function insert(add) {
 const imageType = (type) => /^image\/(png|jpeg|webp|gif|bmp|avif)$/i.test(type);
 
 addEventListener('paste', (e) => {
-  if (!store || e.defaultPrevented || editing(e)) return;
+  if ($('pages').open || !store || e.defaultPrevented || editing(e)) return;
   const data = e.clipboardData;
   if (!data) return;
   const file = Array.from(data.files).find((f) => imageType(f.type))
@@ -1098,6 +1199,7 @@ async function pasteImage(file) {
 addEventListener('keydown', (e) => {
   if (!store || e.target.closest?.('input, textarea')) return;
   const key = e.key.toLowerCase();
+  if ($('delete-page').open || ($('pages').open && !((e.metaKey || e.ctrlKey) && (key === 'z' || key === 'y')))) return;
   if (e.metaKey || e.ctrlKey) {
     if (key === 'z') e.shiftKey ? redo() : undo();
     else if (key === 'y') redo();
@@ -1330,10 +1432,10 @@ function plainSize() {
 $('open').addEventListener('click', () => show($('menu').hidden ? 'menu' : null));
 
 function refreshButtons() {
-  $('undo').disabled = !past.length && !editor.at;
-  $('redo').disabled = !future.length && !editor.future.length;
+  $('page-undo').disabled = $('undo').disabled = !past.length && !editor.at;
+  $('page-redo').disabled = $('redo').disabled = !future.length && !editor.future.length;
   $('clear').disabled = !board.strokes.length;
-  $('copy-image').disabled = $('image').disabled = $('pdf').disabled = making || !board.strokes.length;
+  $('copy-image').disabled = $('image').disabled = $('pdf').disabled = making || (!board.strokes.length && !board.order.slots.length);
 }
 
 const PANELS = { menu: 'open', sharing: 'invite' }; // and the button for each
@@ -1545,7 +1647,7 @@ function become(kind) {
     if (fit) board.view = board.overview() ?? firstView();
   }
   const book = kind === 'notebook';
-  $('leaf').hidden = !book;
+  $('view-pages').hidden = $('leaf').hidden = !book;
   $('clear').textContent = book ? 'Clear every page' : 'Clear the board';
   $('copy-image').textContent = book ? 'Copy this page as image' : 'Copy as image';
   $('image').textContent = book ? 'Export this page as image' : 'Export as image';
@@ -1587,6 +1689,7 @@ function openBoard(id, settings) {
     if (kept.code) known(kept.code);
     if (!fit || !kept.view) return;
     fit = false;
+    prefs.view = kept.view;
     board.view = kept.view;
   });
   store.open();
@@ -1595,6 +1698,7 @@ function openBoard(id, settings) {
 
 function putAway() {
   if (!store) return;
+  pages.close();
   show(null);
   stopTyping();
   if (stroke || rub) finish();
@@ -1878,7 +1982,7 @@ function problem(text) {
 /** How the board looks in the list: as you left it. */
 let altered = false; // did we change anything since the last picture?
 async function keepPreview() {
-  if (!altered || !board.strokes.length) return;
+  if (!altered || (!board.strokes.length && !board.order.next)) return;
   altered = false;
   const { id } = store, src = board.snapshot();
   await shelf.setPreview(id, src);
@@ -1992,7 +2096,7 @@ function hideToast() {
 
 /** What an empty board says. */
 function refreshHint() {
-  const empty = !board.strokes.length && !board.others.size && !stroke && !editor.at;
+  const empty = !board.strokes.length && !board.order.slots.length && !board.others.size && !stroke && !editor.at;
   $('hint').hidden = !empty;
   if (!empty) return;
   const touch = navigator.maxTouchPoints > 1;
@@ -2022,14 +2126,16 @@ function look() {
 function seen() {
   clearTimeout(lookTimer);
   if (!store) return;
+  if (opening && board.kind === 'notebook' && prefs.view) return;
   prefs.view = board.view;
   remember();
-  if (board.strokes.length && shelf.about(store.id)) shelf.write(store.id, { view: board.view });
+  if ((board.strokes.length || board.order.slots.length) && shelf.about(store.id)) shelf.write(store.id, { view: board.view });
   $('find').hidden = !board.strokes.length || board.inkInSight || !$('toast').hidden;
 }
 board.onview = () => {
-  const page = `Page ${board.page + 1} of ${board.pages}`, zoom = `${Math.round(board.zoom * 100)}%`;
-  if ($('leaf').textContent !== page) $('leaf').textContent = page;
+  const page = board.page >= board.sheetCount ? 'New page' : `Page ${board.page + 1} of ${board.sheetCount}`;
+  const zoom = `${Math.round(board.zoom * 100)}%`;
+  if ($('page-number').textContent !== page) $('page-number').textContent = page;
   if ($('zoom').textContent !== zoom) $('zoom').textContent = zoom;
   editor.place();
   if (hold?.going) carry();
